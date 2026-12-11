@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import sys
 from collections.abc import Sequence
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 from omron_bp_report import __version__
@@ -27,6 +27,16 @@ def _iso_date(text: str) -> date:
         raise argparse.ArgumentTypeError(f"invalid date {text!r}, expected YYYY-MM-DD") from None
 
 
+def _positive_int(text: str) -> int:
+    try:
+        value = int(text)
+    except ValueError:
+        value = 0
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"invalid number of days {text!r}, expected 1 or more")
+    return value
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="omron-bp-report",
@@ -40,12 +50,19 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("-c", "--config", type=Path, help="config file (default: ./config.toml)")
     parser.add_argument("-l", "--lang", choices=LANGUAGES, help="report language")
-    parser.add_argument(
+    first_day = parser.add_mutually_exclusive_group()
+    first_day.add_argument(
         "--from",
         dest="date_from",
         type=_iso_date,
         metavar="YYYY-MM-DD",
         help="first day to include",
+    )
+    first_day.add_argument(
+        "--days",
+        type=_positive_int,
+        metavar="N",
+        help="only the last N days: up to --to, or else up to the day of the last reading",
     )
     parser.add_argument(
         "--to", dest="date_to", type=_iso_date, metavar="YYYY-MM-DD", help="last day to include"
@@ -112,11 +129,17 @@ def run(args: argparse.Namespace, state: dict[str, str]) -> int:
     _print_issues(tr, result.issues)
 
     readings = filter_by_date(result.readings, args.date_from, args.date_to)
+    date_from = args.date_from
+    if args.days is not None and readings:
+        # Counted back from the data rather than from today, so an older export works too.
+        last_day = args.date_to or readings[-1].day
+        date_from = last_day - timedelta(days=args.days - 1)
+        readings = filter_by_date(readings, date_from)
     if not readings:
         raise AppError("no_readings")
 
     scheme = get_scheme(args.scheme or config.report.classification, config.custom_categories)
-    start = args.date_from or readings[0].day
+    start = date_from or readings[0].day
     end = args.date_to or readings[-1].day
     age = config.patient.age_on(end)
     target, target_issues = resolve_target(config.targets.mode, age, config.targets.overrides)

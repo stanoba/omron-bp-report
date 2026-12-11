@@ -97,6 +97,9 @@ omron-bp-report data --brief
 omron-bp-report data\
 omron-bp-report "data\*.csv" --from 2026-11-01 --to 2026-11-30
 
+# Only the last 30 days (counted back from the day of the last reading)
+omron-bp-report data --days 30
+
 # Another classification scheme, another output file
 omron-bp-report data\export.csv --scheme esc2024 -o reports\november.pdf
 ```
@@ -109,6 +112,7 @@ omron-bp-report data\export.csv --scheme esc2024 -o reports\november.pdf
 | `-c, --config PATH` | config file (default `./config.toml`; without one, defaults are used) |
 | `-l, --lang en\|sk` | report language (overrides `report.language`) |
 | `--from YYYY-MM-DD`, `--to YYYY-MM-DD` | limit the report period |
+| `--days N` | only the last N days, up to `--to` or else up to the day of the last reading (not with `--from`) |
 | `-s, --scheme esh2023\|esc2024\|aha2017\|custom` | classification scheme |
 | `--truread average\|individual` | how TruRead series are counted (see below) |
 | `--layout full\|brief`, `--brief` | full report or the brief two-page version (overrides `report.layout`) |

@@ -53,6 +53,35 @@ def test_output_file_name_and_options(sample_csv, tmp_path):
     assert target.is_file()
 
 
+@pytest.mark.parametrize(
+    ("options", "name"),
+    [
+        (["--days", "3"], "bp_report_2026-03-13_2026-03-15_en.pdf"),
+        (["--days", "1"], "bp_report_2026-03-15_2026-03-15_en.pdf"),
+        (["--days", "7", "--to", "2026-03-10"], "bp_report_2026-03-04_2026-03-10_en.pdf"),
+        (["--days", "100"], "bp_report_2025-12-06_2026-03-15_en.pdf"),
+    ],
+)
+def test_last_days(sample_csv, tmp_path, options, name):
+    """The sample has readings from 2 to 15 March 2026; --days counts back from the last one."""
+    assert main([str(sample_csv), "-o", str(tmp_path), *options]) == 0
+    assert [path.name for path in tmp_path.glob("*.pdf")] == [name]
+
+
+def test_last_days_without_readings(sample_csv, capsys):
+    assert main([str(sample_csv), "--days", "3", "--to", "2026-02-27"]) == 1
+    assert "no readings" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "options", [["--days", "0"], ["--days", "x"], ["--days", "3", "--from", "2026-03-05"]]
+)
+def test_last_days_invalid(sample_csv, options):
+    with pytest.raises(SystemExit) as exit_info:
+        main([str(sample_csv), *options])
+    assert exit_info.value.code == 2
+
+
 def test_single_day_and_all_sections_off(write_csv, tmp_path):
     from tests.conftest import SMALL_ROWS
 
