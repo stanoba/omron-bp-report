@@ -1,0 +1,24 @@
+# Personal configuration and health data: never commit these
+config.toml
+data/
+reports/
+*.csv
+!tests/fixtures/*.csv
+*.pdf
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+
+# Editors / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

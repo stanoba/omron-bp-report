@@ -1,0 +1,75 @@
+"""Core data structures."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from enum import StrEnum
+
+
+class MeasurementKind(StrEnum):
+    """How a CSV row was measured, based on the ``TruRead`` column."""
+
+    SINGLE = "single"  # ordinary single measurement ("-" in the CSV)
+    TRUREAD = "truread"  # one of the automatic TruRead measurements ("TruRead")
+    AVERAGE = "average"  # device-computed average of a TruRead series ("Average")
+
+
+@dataclass(slots=True)
+class Reading:
+    """One blood pressure reading (a CSV row, or a TruRead average with its components)."""
+
+    timestamp: datetime
+    systolic: int
+    diastolic: int
+    pulse: int | None = None
+    kind: MeasurementKind = MeasurementKind.SINGLE
+    possible_afib: bool = False
+    irregular_heartbeat: bool = False
+    body_movement: bool = False
+    cuff_wrap: str | None = None
+    positioning: str | None = None
+    measurement_mode: str | None = None
+    symptoms: str | None = None
+    consumed: str | None = None
+    notes: str | None = None
+    device: str | None = None
+    source: str | None = None
+    line: int | None = None
+    components: list[Reading] = field(default_factory=list)
+
+    @property
+    def day(self) -> date:
+        return self.timestamp.date()
+
+    @property
+    def pulse_pressure(self) -> int:
+        return self.systolic - self.diastolic
+
+    @property
+    def mean_arterial_pressure(self) -> float:
+        return self.diastolic + (self.systolic - self.diastolic) / 3
+
+    @property
+    def dedup_key(self) -> tuple:
+        return (self.timestamp, self.systolic, self.diastolic, self.pulse, self.kind)
+
+    @property
+    def has_detection(self) -> bool:
+        return self.possible_afib or self.irregular_heartbeat or self.body_movement
+
+
+@dataclass(slots=True)
+class Patient:
+    """Patient details shown in the report header (from the config file)."""
+
+    name: str | None = None
+    birth_date: date | None = None
+    sex: str | None = None  # "male" | "female" | "other"
+
+    def age_on(self, day: date) -> int | None:
+        """Age in completed years on ``day`` (None when the birth date is unknown)."""
+        if self.birth_date is None:
+            return None
+        before_birthday = (day.month, day.day) < (self.birth_date.month, self.birth_date.day)
+        return day.year - self.birth_date.year - int(before_birthday)

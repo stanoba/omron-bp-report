@@ -1,0 +1,61 @@
+Date,Time,Systolic (mmHg),Diastolic (mmHg),Pulse (bpm),Symptoms,Consumed,TruRead,Irregular heartbeat detected,Body Movement,Cuff wrap guide,Positioning Indicator,Measurement Mode,Possible AFib,Device,Notes
+15 Mar 2026,20:40,133,92,70,-,-,-, , , , , , ,M7 Intelli IT AFib,-
+15 Mar 2026,07:12,125,84,73,-,-,-, , , , , , ,M7 Intelli IT AFib,-
+14 Mar 2026,20:17,139,84,69,-,-,Average, , , , , , ,M7 Intelli IT AFib,-
+14 Mar 2026,20:17,144,78,72,-,-,TruRead, , , , , , ,M7 Intelli IT AFib,-
+14 Mar 2026,20:15,137,88,65,-,-,TruRead, , , , , , ,M7 Intelli IT AFib,-
+14 Mar 2026,20:13,135,86,71,-,-,TruRead, , , , , , ,M7 Intelli IT AFib,-
+14 Mar 2026,07:05,126,80,69,-,-,Average, , , , , , ,M7 Intelli IT AFib,-
+14 Mar 2026,07:05,126,76,67,-,-,TruRead, , , , , , ,M7 Intelli IT AFib,-
+14 Mar 2026,07:03,122,83,73,-,-,TruRead, , , , , , ,M7 Intelli IT AFib,-
+14 Mar 2026,07:01,131,81,67,-,-,TruRead, , , , , , ,M7 Intelli IT AFib,-
+13 Mar 2026,20:08,123,78,60,Headache,-,-, , , , , , ,M7 Intelli IT AFib,-
+13 Mar 2026,07:04,124,89,60,-,-,-, , , , , , ,M7 Intelli IT AFib,-
+12 Mar 2026,20:25,134,87,76,-,-,-, , , , , , ,M7 Intelli IT AFib,-
+12 Mar 2026,07:24,118,86,63,-,-,-, , , , , , ,M7 Intelli IT AFib,-
+11 Mar 2026,20:12,143,83,64,-,-,Average, , , , , ,Detected,M7 Intelli IT AFib,-
+11 Mar 2026,20:12,144,81,62,-,-,TruRead, , , , , ,Detected,M7 Intelli IT AFib,-
+11 Mar 2026,20:10,143,80,67,-,-,TruRead, , , , , ,Detected,M7 Intelli IT AFib,-
+11 Mar 2026,20:08,141,88,63,-,-,TruRead, , , , , ,Detected,M7 Intelli IT AFib,-
+11 Mar 2026,07:10,124,84,69,-,-,Average, , , , , , ,M7 Intelli IT AFib,-
+11 Mar 2026,07:10,123,81,80,-,-,TruRead, , , , , , ,M7 Intelli IT AFib,-
+11 Mar 2026,07:08,122,83,64,-,-,TruRead, , , , , , ,M7 Intelli IT AFib,-
+11 Mar 2026,07:06,127,88,64,-,-,TruRead, , , , , , ,M7 Intelli IT AFib,-
+10 Mar 2026,20:13,127,88,76,-,-,-, , , , , , ,M7 Intelli IT AFib,-
+10 Mar 2026,07:19,140,78,62,-,-,-, , , , , , ,M7 Intelli IT AFib,-
+09 Mar 2026,20:33,128,87,82,-,-,-, ,Detected, , , , ,M7 Intelli IT AFib,-
+09 Mar 2026,07:02,137,83,67,-,-,-, , , , , , ,M7 Intelli IT AFib,-
+08 Mar 2026,20:43,138,88,69,-,-,Average, , , , , , ,M7 Intelli IT AFib,-
+08 Mar 2026,20:43,142,89,66,-,-,TruRead, , , , , , ,M7 Intelli IT AFib,-
+08 Mar 2026,20:41,128,86,67,-,-,TruRead, , , , , , ,M7 Intelli IT AFib,-
+08 Mar 2026,20:39,144,89,74,-,-,TruRead, , , , , , ,M7 Intelli IT AFib,-
+08 Mar 2026,07:27,126,81,72,-,-,Average, , , , , , ,M7 Intelli IT AFib,-
+08 Mar 2026,07:27,126,77,74,-,-,TruRead, , , , , , ,M7 Intelli IT AFib,-
+08 Mar 2026,07:25,120,84,64,-,-,TruRead, , , , , , ,M7 Intelli IT AFib,-
+08 Mar 2026,07:23,132,83,77,-,-,TruRead, , , , , , ,M7 Intelli IT AFib,-
+07 Mar 2026,20:35,145,83,75,-,-,-, , , , , , ,M7 Intelli IT AFib,-
+07 Mar 2026,07:02,119,79,81,-,-,-,Detected, , , , , ,M7 Intelli IT AFib,-
+06 Mar 2026,20:23,140,80,73,-,-,-, , , , , , ,M7 Intelli IT AFib,-
+06 Mar 2026,07:37,129,90,64,-,-,-, , , , , , ,M7 Intelli IT AFib,-
+05 Mar 2026,20:22,130,82,75,-,-,Average, , , , , ,Detected,M7 Intelli IT AFib,-
+05 Mar 2026,20:22,130,82,72,-,-,TruRead, , , , , ,Detected,M7 Intelli IT AFib,-
+05 Mar 2026,20:20,133,78,75,-,-,TruRead, , , , , ,Detected,M7 Intelli IT AFib,-
+05 Mar 2026,20:18,127,86,78,-,-,TruRead, , , , , ,Detected,M7 Intelli IT AFib,-
+05 Mar 2026,07:29,126,79,73,-,-,Average, , , , , , ,M7 Intelli IT AFib,-
+05 Mar 2026,07:29,124,80,66,-,-,TruRead, , , , , , ,M7 Intelli IT AFib,-
+05 Mar 2026,07:27,124,76,78,-,-,TruRead, , , , , , ,M7 Intelli IT AFib,-
+05 Mar 2026,07:25,130,81,75,-,-,TruRead, , , , , , ,M7 Intelli IT AFib,-
+04 Mar 2026,20:16,129,90,73,-,-,-, , , , , , ,M7 Intelli IT AFib,-
+04 Mar 2026,07:36,116,83,62,-,-,-, , , , , , ,M7 Intelli IT AFib,-
+03 Mar 2026,20:19,133,80,66,-,-,-, , , , , , ,M7 Intelli IT AFib,-
+03 Mar 2026,07:35,141,88,63,-,-,-, , , , , , ,M7 Intelli IT AFib,-
+02 Mar 2026,20:06,140,84,72,-,-,Average, , , , , , ,M7 Intelli IT AFib,-
+02 Mar 2026,20:06,144,86,78,-,-,TruRead, , , , , , ,M7 Intelli IT AFib,-
+02 Mar 2026,20:04,133,83,68,-,-,TruRead, , , , , , ,M7 Intelli IT AFib,-
+02 Mar 2026,20:02,144,84,70,-,-,TruRead, , , , , , ,M7 Intelli IT AFib,-
+02 Mar 2026,07:05,121,82,70,-,-,Average, , , , , , ,M7 Intelli IT AFib,-
+02 Mar 2026,07:05,124,77,75,-,-,TruRead, , , , , , ,M7 Intelli IT AFib,-
+02 Mar 2026,07:03,120,83,64,-,-,TruRead, , , , , , ,M7 Intelli IT AFib,-
+02 Mar 2026,07:01,120,85,70,-,-,TruRead, , , , , , ,M7 Intelli IT AFib,-
+
+

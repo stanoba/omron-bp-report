@@ -1,0 +1,77 @@
+# omron-bp-report configuration
+#
+# Copy this file to config.toml and edit it. config.toml is git-ignored because it
+# holds personal data. Every setting is optional; the values below are the defaults
+# unless the comment says otherwise.
+
+[patient]
+name = "John Doe"
+birth_date = 1950-05-14          # YYYY-MM-DD; used for the age and the age-based target
+sex = "male"                     # male | female | other
+
+[report]
+language = "en"                  # en | sk   (the --lang option overrides it)
+output_dir = "reports"           # where PDFs are written (relative to the current folder)
+classification = "esh2023"       # esh2023 | esc2024 | aha2017 | custom
+truread = "average"              # average: a TruRead series is one reading (as in the OMRON app)
+                                 # individual: each of the three measurements is a reading
+show_truread_individual = false  # list the individual TruRead measurements in the details table
+
+[report.sections]                # turn parts of the report on or off
+summary = true
+charts = true
+analysis = true
+details = true
+
+[thresholds]
+# Home blood pressure threshold for hypertension (ESH): readings at or above it are counted.
+home_systolic = 135
+home_diastolic = 85
+
+[targets]
+# auto:   2023 ESH treatment target chosen by the patient's age
+#         (18–64 y: 120–129/70–79, 65–79 y: 130–139/70–79, 80+ y: 140–150/70–79).
+#         Any value set below replaces the preset value.
+# custom: only the values set below are used (a missing value means "no limit").
+mode = "auto"
+# systolic_min = 130
+# systolic_max = 139
+# diastolic_min = 70
+# diastolic_max = 79
+
+[time_of_day]
+# Periods for the time-of-day analysis. "end" may be 24:00; a period may wrap past
+# midnight (e.g. 22:00–06:00). Known keys (night, morning, afternoon, evening) are
+# translated; for other keys add: label = { en = "...", sk = "..." }
+periods = [
+  { key = "night",     start = "00:00", end = "06:00" },
+  { key = "morning",   start = "06:00", end = "12:00" },
+  { key = "afternoon", start = "12:00", end = "18:00" },
+  { key = "evening",   start = "18:00", end = "24:00" },
+]
+
+# Custom classification scheme, used only when [report] classification = "custom".
+# Categories go from the lowest to the most severe. A reading gets the most severe
+# category whose sys_from OR dia_from it reaches (both bounds inclusive). The first
+# category is the default and should have sys_from = 0 and dia_from = 0.
+#
+# [[custom_scheme]]
+# key = "ok"
+# label = { en = "Within limits", sk = "V norme" }
+# color = "#00A06B"
+# sys_from = 0
+# dia_from = 0
+#
+# [[custom_scheme]]
+# key = "elevated"
+# label = { en = "Elevated", sk = "Zvýšený" }
+# color = "#E0C020"
+# sys_from = 140
+# dia_from = 90
+#
+# [[custom_scheme]]
+# key = "high"
+# label = { en = "High", sk = "Vysoký" }
+# color = "#C81E1E"
+# sys_from = 160
+# dia_from = 100

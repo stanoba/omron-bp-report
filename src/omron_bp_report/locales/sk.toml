@@ -1,0 +1,216 @@
+# Slovak texts. Every key must also exist in en.toml (checked by tests/test_i18n.py).
+
+[format]
+decimal_separator = ","
+percent = "{value} %"
+date = "{day}. {month}. {year}"
+date_short = "{day}. {month}."
+months_short = ["jan", "feb", "mar", "apr", "máj", "jún", "júl", "aug", "sep", "okt", "nov", "dec"]
+weekdays = ["Pondelok", "Utorok", "Streda", "Štvrtok", "Piatok", "Sobota", "Nedeľa"]
+weekdays_short = ["Po", "Ut", "St", "Št", "Pi", "So", "Ne"]
+
+[report]
+title = "Správa o krvnom tlaku"
+
+[scheme]
+esh2023 = "ESH 2023"
+esc2024 = "ESC 2024"
+aha2017 = "ACC/AHA 2017"
+custom = "vlastná schéma"
+
+[reference]
+esh2023 = "odporúčaní ESH 2023 (rovnaké kategórie ako v odporúčaniach ESC/ESH 2018)"
+esc2024 = "odporúčaní ESC 2024 pre manažment zvýšeného krvného tlaku a hypertenzie"
+aha2017 = "odporúčaní ACC/AHA 2017 pre vysoký krvný tlak u dospelých"
+
+[category.esh2023]
+optimal = "Optimálny"
+normal = "Normálny"
+high_normal = "Vysoký normálny"
+grade1 = "Hypertenzia 1. stupňa"
+grade2 = "Hypertenzia 2. stupňa"
+grade3 = "Hypertenzia 3. stupňa"
+isolated_systolic = "Izolovaná systolická hypertenzia"
+
+[category.esc2024]
+non_elevated = "Nezvýšený"
+elevated = "Zvýšený"
+hypertension = "Hypertenzia"
+
+[category.aha2017]
+normal = "Normálny"
+elevated = "Zvýšený"
+stage1 = "Hypertenzia 1. štádia"
+stage2 = "Hypertenzia 2. štádia"
+crisis = "Hypertenzná kríza"
+
+[period]
+night = "Noc"
+morning = "Ráno"
+afternoon = "Popoludnie"
+evening = "Večer"
+
+[sex]
+male = "Muž"
+female = "Žena"
+other = "Iné"
+
+[detection]
+afib = "AFib"
+irregular_heartbeat = "Nepravidelný tep"
+body_movement = "Pohyb tela"
+
+[type]
+table = "tabuľka"
+string = "text"
+integer = "celé číslo"
+boolean = "true alebo false"
+date = "dátum (RRRR-MM-DD)"
+label = "text alebo tabuľka textov podľa jazyka"
+time = "čas HH:MM"
+color = "farba #RRGGBB"
+list_of_tables = "zoznam tabuliek"
+
+[chart]
+mmhg = "Krvný tlak (mmHg)"
+bpm = "Pulz (/min)"
+systolic = "Systolický"
+diastolic = "Diastolický"
+pulse = "Pulz"
+daily_mean = "Denný priemer"
+home_threshold = "Domáca hranica {systolic}/{diastolic}"
+target_range = "Osobný cieľ"
+afib = "Možná AFib"
+n = "n={n}"
+
+[pdf]
+page = "Strana {page}/{total}"
+footer = "Vytvorené {date} · omron-bp-report {version} · Nie je to lekárska diagnóza"
+patient = "Pacient"
+period = "Obdobie"
+created = "Vytvorené"
+birth_date = "Dátum narodenia"
+age_years = "{age} r."
+readings = "Merania"
+readings_on_days = "{count} (dní: {days})"
+sex = "Pohlavie"
+device = "Prístroj"
+statistics = "Štatistika"
+classification = "Klasifikácia ({scheme})"
+category = "Kategória"
+systolic_mmhg = "Systolický"
+diastolic_mmhg = "Diastolický"
+count = "Počet"
+share = "Podiel"
+disclaimer = "Táto správa je vytvorená automaticky z domácich meraní a nie je diagnózou. Výsledky konzultujte so svojím lekárom."
+trend = "Vývoj"
+trend_note = "Každý bod je jedno meranie. Čiary znázorňujú denné priemery, vyfarbené pásy osobný cieľový rozsah a prerušované čiary domácu hranicu. Červené krúžky označujú merania, pri ktorých prístroj zistil možnú AFib."
+distribution = "Merania podľa kategórie ({scheme})"
+n = "n"
+systolic_mean_range = "Sys Ø (min–max)"
+diastolic_mean_range = "Dia Ø (min–max)"
+pulse_mean_range = "Pulz Ø (min–max)"
+time_of_day = "Denná doba a deň v týždni"
+period_column = "Denná doba"
+weekday_column = "Deň"
+by_time_of_day = "Podľa dennej doby"
+by_weekday = "Podľa dňa v týždni"
+daily_averages = "Denné priemery"
+date = "Dátum"
+day = "Deň"
+systolic = "Systolický"
+diastolic = "Diastolický"
+pulse = "Pulz"
+category_of_mean = "Kategória priemeru"
+details = "Podrobné merania"
+time = "Čas"
+sys = "Sys"
+dia = "Dia"
+detections = "Detekcie"
+notes = "Poznámky"
+truread_average = "TruRead priemer z {count}"
+truread_single = "meranie TruRead"
+symptoms = "Príznaky"
+consumed = "Konzumované"
+
+[pdf.joiner]
+and = "a"
+and_or = "a/alebo"
+
+[pdf.kpi]
+pulse_value = "{value}/min"
+mean_bp = "Priemerný krvný tlak"
+mean_pulse = "Priemerný pulz"
+range = "rozsah {low}–{high}"
+readings = "Počet meraní"
+readings_sub = "dní s meraním: {days}"
+afib = "Zistená možná AFib"
+afib_sub = "{percent} meraní · nepravidelný tep: {ihb}"
+above_home = "≥ {systolic}/{diastolic} mmHg (domáca hranica)"
+of_readings = "{count} z {total} meraní"
+within_target = "V osobnom cieli {range}"
+target_sub = "nad {above} · pod {below}"
+
+[pdf.stat]
+systolic = "Systolický tlak (mmHg)"
+diastolic = "Diastolický tlak (mmHg)"
+pulse = "Pulz (/min)"
+pulse_pressure = "Pulzový tlak (mmHg)"
+mean_arterial = "Stredný arteriálny tlak (mmHg)"
+mean = "Priemer"
+sd = "SD"
+min = "Min"
+max = "Max"
+
+[pdf.note]
+classification = "Každé meranie je zaradené podľa {reference}. Kategórie sú definované pre merania v ambulancii. Meranie patrí do najvyššej kategórie, ktorú dosiahne jeho systolická alebo diastolická hodnota."
+custom_scheme = "Merania sú zaradené podľa vlastnej schémy definovanej v konfigurácii."
+home_threshold = "Doma namerané hodnoty sú zvyčajne nižšie ako v ambulancii. Pri domácom meraní je hypertenzia definovaná ako {systolic}/{diastolic} mmHg a viac (ESH); podiel takých meraní je uvedený vyššie."
+truread_average = "Séria TruRead (tri automatické merania) sa počíta ako jedno meranie: priemer vypočítaný prístrojom, rovnako ako v aplikácii OMRON connect."
+truread_individual = "Každé jednotlivé meranie TruRead sa počíta samostatne; priemery sérií vypočítané prístrojom sa nepoužívajú."
+
+[pdf.note.target]
+esh2023_18_64 = "Osobný cieľ {range} mmHg: cieľové hodnoty ESH 2023 pre liečených pacientov vo veku 18–64 rokov (hodnoty z ambulancie, pre domáce merania orientačne). Vek: {age}."
+esh2023_65_79 = "Osobný cieľ {range} mmHg: cieľové hodnoty ESH 2023 pre liečených pacientov vo veku 65–79 rokov (hodnoty z ambulancie, pre domáce merania orientačne). Vek: {age}."
+esh2023_80_plus = "Osobný cieľ {range} mmHg: cieľové hodnoty ESH 2023 pre liečených pacientov vo veku 80 a viac rokov (hodnoty z ambulancie, pre domáce merania orientačne). Vek: {age}."
+custom = "Osobný cieľ {range} mmHg je nastavený v konfigurácii."
+modified = "Niektoré hranice boli upravené v konfigurácii."
+
+[cli]
+warning = "Upozornenie"
+error = "Chyba"
+summary_title = "Správa o krvnom tlaku {start} – {end}"
+summary_readings = "Merania: {count} (dní: {days}, súborov: {files})"
+summary_mean = "Priemer: {systolic}/{diastolic} mmHg, pulz {pulse}/min – {category}"
+summary_afib = "Zistená možná AFib: {count}"
+summary_above_home = "Na domácej hranici {systolic}/{diastolic} alebo nad ňou: {percent}"
+summary_saved = "PDF uložené: {path}"
+
+[warning]
+config_unknown_key = "neznámy kľúč konfigurácie '{key}' sa ignoruje"
+config_not_found_defaults = "config.toml sa nenašiel, použijú sa predvolené hodnoty (správa bude bez údajov o pacientovi)"
+row_skipped = "{file}, riadok {line}: neplatný riadok bol preskočený"
+unknown_truread = "{file}, riadok {line}: neznáma hodnota TruRead '{value}', meranie sa berie ako jednotlivé"
+duplicates_removed = "odstránené duplicitné riadky z prekrývajúcich sa exportov: {count}"
+truread_orphan = "meranie TruRead z {timestamp} nemá priemer série; počíta sa ako jednotlivé meranie"
+target_without_age = "dátum narodenia nie je zadaný; osobný cieľ používa hodnoty pre vek 18–64 rokov"
+target_under_18 = "pacient má {age} r.; cieľové hodnoty pre dospelých neplatia pre deti"
+
+[error]
+file_not_found = "súbor sa nenašiel: {path}"
+file_encoding = "súbor {path} sa nedá prečítať: nie je to text v UTF-8"
+file_unreadable = "súbor {path} sa nedá prečítať: {reason}"
+file_empty = "súbor je prázdny: {path}"
+missing_columns = "{path}: chýbajú stĺpce {columns}. Je to CSV export z OMRON connect?"
+no_files_match = "žiadne súbory nezodpovedajú vzoru {pattern}"
+no_input_files = "nie sú zadané žiadne vstupné CSV súbory"
+invalid_truread_mode = "neplatný režim TruRead '{value}'"
+custom_scheme_missing = "classification = \"custom\" vyžaduje položky [[custom_scheme]] v konfigurácii"
+unknown_scheme = "neznáma klasifikačná schéma '{value}' (povolené: {allowed})"
+unknown_language = "neznámy jazyk '{value}' (povolené: {allowed})"
+config_invalid_type = "kľúč konfigurácie '{key}' musí byť {expected}"
+config_invalid_value = "kľúč konfigurácie '{key}' má neplatnú hodnotu '{value}' (povolené: {allowed})"
+config_missing_key = "kľúč konfigurácie '{key}' je povinný"
+config_not_found = "konfiguračný súbor sa nenašiel: {path}"
+config_syntax = "konfiguráciu {path} sa nedá načítať: {reason}"
+no_readings = "vo zvolenom období nie sú žiadne merania"

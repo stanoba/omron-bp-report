@@ -1,0 +1,216 @@
+# English texts. Every key must also exist in sk.toml (checked by tests/test_i18n.py).
+
+[format]
+decimal_separator = "."
+percent = "{value}%"
+date = "{day} {mon} {year}"
+date_short = "{day} {mon}"
+months_short = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+weekdays_short = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+[report]
+title = "Blood Pressure Report"
+
+[scheme]
+esh2023 = "ESH 2023"
+esc2024 = "ESC 2024"
+aha2017 = "ACC/AHA 2017"
+custom = "custom scheme"
+
+[reference]
+esh2023 = "the 2023 ESH Guidelines (the same categories as the 2018 ESC/ESH Guidelines)"
+esc2024 = "the 2024 ESC Guidelines for the management of elevated blood pressure and hypertension"
+aha2017 = "the 2017 ACC/AHA Guideline for high blood pressure in adults"
+
+[category.esh2023]
+optimal = "Optimal"
+normal = "Normal"
+high_normal = "High normal"
+grade1 = "Grade 1 hypertension"
+grade2 = "Grade 2 hypertension"
+grade3 = "Grade 3 hypertension"
+isolated_systolic = "Isolated systolic hypertension"
+
+[category.esc2024]
+non_elevated = "Non-elevated"
+elevated = "Elevated"
+hypertension = "Hypertension"
+
+[category.aha2017]
+normal = "Normal"
+elevated = "Elevated"
+stage1 = "Stage 1 hypertension"
+stage2 = "Stage 2 hypertension"
+crisis = "Hypertensive crisis"
+
+[period]
+night = "Night"
+morning = "Morning"
+afternoon = "Afternoon"
+evening = "Evening"
+
+[sex]
+male = "Male"
+female = "Female"
+other = "Other"
+
+[detection]
+afib = "AFib"
+irregular_heartbeat = "Irregular heartbeat"
+body_movement = "Body movement"
+
+[type]
+table = "a table"
+string = "a text string"
+integer = "a whole number"
+boolean = "true or false"
+date = "a date (YYYY-MM-DD)"
+label = "a text or a table of texts per language"
+time = "a time HH:MM"
+color = "a colour #RRGGBB"
+list_of_tables = "a list of tables"
+
+[chart]
+mmhg = "Blood pressure (mmHg)"
+bpm = "Pulse (bpm)"
+systolic = "Systolic"
+diastolic = "Diastolic"
+pulse = "Pulse"
+daily_mean = "Daily mean"
+home_threshold = "Home threshold {systolic}/{diastolic}"
+target_range = "Personal target"
+afib = "Possible AFib"
+n = "n={n}"
+
+[pdf]
+page = "Page {page}/{total}"
+footer = "Generated {date} · omron-bp-report {version} · Not a medical diagnosis"
+patient = "Patient"
+period = "Period"
+created = "Created"
+birth_date = "Date of birth"
+age_years = "{age} years"
+readings = "Readings"
+readings_on_days = "{count} (days: {days})"
+sex = "Sex"
+device = "Device"
+statistics = "Statistics"
+classification = "Classification ({scheme})"
+category = "Category"
+systolic_mmhg = "Systolic"
+diastolic_mmhg = "Diastolic"
+count = "Count"
+share = "Share"
+disclaimer = "This report is generated automatically from home measurements and is not a diagnosis. Discuss the results with your physician."
+trend = "Trend"
+trend_note = "Each dot is one reading. Lines show daily means, the shaded bands the personal target range and the dashed lines the home threshold. Red rings mark readings where the device detected possible AFib."
+distribution = "Readings by category ({scheme})"
+n = "n"
+systolic_mean_range = "Sys Ø (min–max)"
+diastolic_mean_range = "Dia Ø (min–max)"
+pulse_mean_range = "Pulse Ø (min–max)"
+time_of_day = "Time of day and day of week"
+period_column = "Time of day"
+weekday_column = "Day"
+by_time_of_day = "By time of day"
+by_weekday = "By day of week"
+daily_averages = "Daily averages"
+date = "Date"
+day = "Day"
+systolic = "Systolic"
+diastolic = "Diastolic"
+pulse = "Pulse"
+category_of_mean = "Category of the mean"
+details = "Detailed readings"
+time = "Time"
+sys = "Sys"
+dia = "Dia"
+detections = "Detections"
+notes = "Notes"
+truread_average = "TruRead average of {count}"
+truread_single = "TruRead measurement"
+symptoms = "Symptoms"
+consumed = "Consumed"
+
+[pdf.joiner]
+and = "and"
+and_or = "and/or"
+
+[pdf.kpi]
+pulse_value = "{value} bpm"
+mean_bp = "Average blood pressure"
+mean_pulse = "Average pulse"
+range = "range {low}–{high}"
+readings = "Readings"
+readings_sub = "days with readings: {days}"
+afib = "Possible AFib detected"
+afib_sub = "{percent} of readings · irregular heartbeat: {ihb}"
+above_home = "≥ {systolic}/{diastolic} mmHg (home threshold)"
+of_readings = "{count} of {total} readings"
+within_target = "Within personal target {range}"
+target_sub = "above {above} · below {below}"
+
+[pdf.stat]
+systolic = "Systolic pressure (mmHg)"
+diastolic = "Diastolic pressure (mmHg)"
+pulse = "Pulse (bpm)"
+pulse_pressure = "Pulse pressure (mmHg)"
+mean_arterial = "Mean arterial pressure (mmHg)"
+mean = "Mean"
+sd = "SD"
+min = "Min"
+max = "Max"
+
+[pdf.note]
+classification = "Each reading is classified according to {reference}. The categories are defined for office measurements. A reading falls into the highest category reached by its systolic or diastolic value."
+custom_scheme = "Readings are classified by a custom scheme defined in the configuration."
+home_threshold = "Home readings are usually lower than office readings. In home measurements, hypertension is defined as {systolic}/{diastolic} mmHg or more (ESH); the share of such readings is shown above."
+truread_average = "A TruRead series (three automatic measurements) counts as one reading: the average computed by the device, as in the OMRON connect app."
+truread_individual = "Each individual TruRead measurement counts as a separate reading; the series averages computed by the device are not used."
+
+[pdf.note.target]
+esh2023_18_64 = "Personal target {range} mmHg: the 2023 ESH target for treated patients aged 18–64 years (office values, applied to home readings as an approximation). Age: {age}."
+esh2023_65_79 = "Personal target {range} mmHg: the 2023 ESH target for treated patients aged 65–79 years (office values, applied to home readings as an approximation). Age: {age}."
+esh2023_80_plus = "Personal target {range} mmHg: the 2023 ESH target for treated patients aged 80 years and older (office values, applied to home readings as an approximation). Age: {age}."
+custom = "Personal target {range} mmHg, set in the configuration."
+modified = "Some limits were adjusted in the configuration."
+
+[cli]
+warning = "Warning"
+error = "Error"
+summary_title = "Blood pressure report {start} – {end}"
+summary_readings = "Readings: {count} (days: {days}, files: {files})"
+summary_mean = "Average: {systolic}/{diastolic} mmHg, pulse {pulse} bpm – {category}"
+summary_afib = "Possible AFib detected: {count}"
+summary_above_home = "At or above the home threshold {systolic}/{diastolic}: {percent}"
+summary_saved = "PDF saved: {path}"
+
+[warning]
+config_unknown_key = "unknown config key '{key}' is ignored"
+config_not_found_defaults = "config.toml not found, using defaults (the report has no patient data)"
+row_skipped = "{file}, line {line}: invalid row skipped"
+unknown_truread = "{file}, line {line}: unknown TruRead value '{value}', treated as a single measurement"
+duplicates_removed = "{count} duplicate rows from overlapping exports were removed"
+truread_orphan = "the TruRead measurement at {timestamp} has no series average; it counts as a single reading"
+target_without_age = "birth date not set; the personal target uses the preset for ages 18–64"
+target_under_18 = "the patient is {age}; adult targets do not apply to children"
+
+[error]
+file_not_found = "file not found: {path}"
+file_encoding = "cannot read {path}: the file is not UTF-8 text"
+file_unreadable = "cannot read {path}: {reason}"
+file_empty = "the file is empty: {path}"
+missing_columns = "{path}: missing columns {columns}. Is this a CSV export from OMRON connect?"
+no_files_match = "no files match {pattern}"
+no_input_files = "no input CSV files"
+invalid_truread_mode = "invalid TruRead mode '{value}'"
+custom_scheme_missing = "classification = \"custom\" needs [[custom_scheme]] entries in the config"
+unknown_scheme = "unknown classification scheme '{value}' (allowed: {allowed})"
+unknown_language = "unknown language '{value}' (allowed: {allowed})"
+config_invalid_type = "config key '{key}' must be {expected}"
+config_invalid_value = "config key '{key}' has the invalid value '{value}' (allowed: {allowed})"
+config_missing_key = "config key '{key}' is required"
+config_not_found = "config file not found: {path}"
+config_syntax = "cannot read the config {path}: {reason}"
+no_readings = "there are no readings in the selected period"

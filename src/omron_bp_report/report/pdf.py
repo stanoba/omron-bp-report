@@ -1,0 +1,691 @@
+"""PDF report renderer (fpdf2, A4 portrait).
+
+Sections: summary, charts, analysis (time of day, weekday, daily averages) and
+detailed readings. Each one can be switched off in the config. Text uses DejaVu
+Sans, which ships with matplotlib and covers Slovak diacritics.
+"""
+
+from __future__ import annotations
+
+import struct
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from pathlib import Path
+
+import matplotlib
+from fpdf import FPDF, FontFace
+from fpdf.enums import XPos, YPos
+
+from omron_bp_report import __version__, charts
+from omron_bp_report.analysis import Analysis, GroupStats, Stat
+from omron_bp_report.classification import Category
+from omron_bp_report.i18n import Translator
+from omron_bp_report.models import MeasurementKind, Patient, Reading
+
+FONT = "DejaVu"
+FONT_DIR = Path(matplotlib.get_data_path()) / "fonts" / "ttf"
+
+INK = "#191919"
+INK_SECONDARY = "#666666"
+RULE = "#C2C2C2"
+ACCENT = "#257DE0"
+PANEL = "#F3F5F7"
+HEADING_FILL = "#E9ECEF"
+ZEBRA = "#F8F8F8"
+AFIB = "#DC3C3D"
+
+
+@dataclass(slots=True)
+class ReportContext:
+    """Everything the renderer needs besides the translator."""
+
+    analysis: Analysis
+    patient: Patient
+    age: int | None
+    devices: Sequence[str]
+    period_start: date
+    period_end: date
+    truread_mode: str = "average"
+    show_truread_individual: bool = False
+    sections: dict[str, bool] = field(
+        default_factory=lambda: dict.fromkeys(("summary", "charts", "analysis", "details"), True)
+    )
+    generated: datetime = field(default_factory=datetime.now)
+
+
+def _rgb(color: str) -> tuple[int, int, int]:
+    color = color.lstrip("#")
+    return int(color[0:2], 16), int(color[2:4], 16), int(color[4:6], 16)
+
+
+def _png_size(data: bytes) -> tuple[int, int]:
+    width, height = struct.unpack(">II", data[16:24])
+    return width, height
+
+
+class _ReportPDF(FPDF):
+    def __init__(self, tr: Translator, header_text: str, footer_text: str) -> None:
+        super().__init__(orientation="P", unit="mm", format="A4")
+        self.tr = tr
+        self.header_text = header_text
+        self.footer_text = footer_text
+        self.set_margins(15, 17, 15)
+        self.set_auto_page_break(True, margin=17)
+        self.add_font(FONT, "", FONT_DIR / "DejaVuSans.ttf")
+        self.add_font(FONT, "B", FONT_DIR / "DejaVuSans-Bold.ttf")
+        self.add_font(FONT, "I", FONT_DIR / "DejaVuSans-Oblique.ttf")
+        self.set_font(FONT, size=9)
+        self.reset_lines()
+
+    def reset_lines(self) -> None:
+        self.set_draw_color(*_rgb(RULE))
+        self.set_line_width(0.2)
+
+    # ----------------------------------------------------------------- page furniture
+
+    def header(self) -> None:
+        if self.page_no() == 1:
+            return
+        self.set_font(FONT, "", 7.5)
+        self.set_text_color(*_rgb(INK_SECONDARY))
+        self.set_xy(self.l_margin, 8)
+        self.cell(self.epw, 4, self.header_text, align="L")
+        self.set_draw_color(*_rgb(RULE))
+        self.set_line_width(0.2)
+        self.line(self.l_margin, 13, self.l_margin + self.epw, 13)
+        self.reset_lines()
+        self.set_xy(self.l_margin, self.t_margin)
+        self.set_text_color(*_rgb(INK))
+
+    def footer(self) -> None:
+        self.set_y(-11)
+        self.set_font(FONT, "", 7)
+        self.set_text_color(*_rgb(INK_SECONDARY))
+        self.cell(self.epw * 0.82, 4, self.footer_text, align="L")
+        self.cell(
+            self.epw * 0.18, 4, self.tr.t("pdf.page", page=self.page_no(), total="{nb}"), align="R"
+        )
+        self.set_text_color(*_rgb(INK))
+
+    # ----------------------------------------------------------------- building blocks
+
+    def ensure_space(self, height: float) -> None:
+        if self.get_y() + height > self.page_break_trigger:
+            self.add_page()
+
+    def heading(self, text: str, space_after: float = 3) -> None:
+        self.ensure_space(30)
+        self.set_font(FONT, "B", 12)
+        self.set_text_color(*_rgb(INK))
+        self.cell(0, 7, text, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        self.set_draw_color(*_rgb(ACCENT))
+        self.set_line_width(0.6)
+        y = self.get_y() + 0.5
+        self.line(self.l_margin, y, self.l_margin + 18, y)
+        self.reset_lines()
+        self.set_y(y + space_after)
+
+    def subheading(self, text: str) -> None:
+        self.ensure_space(20)
+        self.set_font(FONT, "B", 9.5)
+        self.set_text_color(*_rgb(INK))
+        self.cell(0, 6, text, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+
+    def paragraph(self, text: str, size: float = 7.5, color: str = INK_SECONDARY) -> None:
+        self.set_font(FONT, "", size)
+        self.set_text_color(*_rgb(color))
+        self.multi_cell(0, size * 0.5, text, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        self.set_text_color(*_rgb(INK))
+
+    def png(self, data: bytes, width: float, x: float | None = None) -> float:
+        """Place a PNG at the current position; returns its height in mm."""
+        px_w, px_h = _png_size(data)
+        height = width * px_h / px_w
+        self.ensure_space(height)
+        self.image(data, x=x if x is not None else self.l_margin, y=self.get_y(), w=width, h=height)
+        return height
+
+    def badge(self, x: float, y: float, text: str, category: Category, size: float = 7.5) -> None:
+        self.set_font(FONT, "B", size)
+        width = self.get_string_width(text) + 4
+        self.set_fill_color(*_rgb(category.color))
+        self.rect(x, y, width, size * 0.6, style="F", round_corners=True, corner_radius=1)
+        self.set_text_color(*_rgb(category.text_color))
+        self.set_xy(x, y)
+        self.cell(width, size * 0.6, text, align="C")
+        self.set_text_color(*_rgb(INK))
+
+    def table_heading_style(self) -> FontFace:
+        return FontFace(family=FONT, emphasis="B", color=INK, fill_color=HEADING_FILL)
+
+
+# --------------------------------------------------------------------------- formatting helpers
+
+
+def _mean_range(tr: Translator, stat: Stat | None) -> str:
+    if stat is None:
+        return "—"
+    return f"{stat.mean_rounded} ({tr.number(stat.min)}–{tr.number(stat.max)})"
+
+
+def _detections(tr: Translator, reading: Reading) -> str:
+    items = []
+    if reading.possible_afib:
+        items.append(tr.t("detection.afib"))
+    if reading.irregular_heartbeat:
+        items.append(tr.t("detection.irregular_heartbeat"))
+    if reading.body_movement:
+        items.append(tr.t("detection.body_movement"))
+    return ", ".join(items)
+
+
+def _notes(tr: Translator, reading: Reading) -> str:
+    items = []
+    if reading.kind is MeasurementKind.AVERAGE:
+        items.append(tr.t("pdf.truread_average", count=len(reading.components) or 3))
+    if reading.symptoms:
+        items.append(f"{tr.t('pdf.symptoms')}: {reading.symptoms}")
+    if reading.consumed:
+        items.append(f"{tr.t('pdf.consumed')}: {reading.consumed}")
+    for value in (reading.cuff_wrap, reading.positioning, reading.notes):
+        if value:
+            items.append(value)
+    return "; ".join(items)
+
+
+# --------------------------------------------------------------------------- sections
+
+
+def _summary(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
+    analysis, summary = ctx.analysis, ctx.analysis.summary
+    scheme = analysis.scheme
+
+    pdf.set_font(FONT, "B", 20)
+    pdf.cell(0, 10, tr.t("report.title"), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.set_font(FONT, "", 10.5)
+    pdf.set_text_color(*_rgb(INK_SECONDARY))
+    pdf.cell(
+        0,
+        6,
+        f"{tr.date(ctx.period_start)} – {tr.date(ctx.period_end)}",
+        new_x=XPos.LMARGIN,
+        new_y=YPos.NEXT,
+    )
+    pdf.set_text_color(*_rgb(INK))
+    pdf.ln(3)
+
+    # Patient block
+    patient = ctx.patient
+    birth = "—"
+    if patient.birth_date:
+        birth = tr.date(patient.birth_date)
+        if ctx.age is not None:
+            birth += f" ({tr.t('pdf.age_years', age=ctx.age)})"
+    rows = [
+        (tr.t("pdf.patient"), patient.name or "—", tr.t("pdf.created"), tr.date(ctx.generated)),
+        (
+            tr.t("pdf.birth_date"),
+            birth,
+            tr.t("pdf.readings"),
+            tr.t("pdf.readings_on_days", count=summary.count, days=summary.day_count),
+        ),
+        (tr.t("pdf.sex"), tr.sex(patient.sex), tr.t("pdf.device"), ", ".join(ctx.devices) or "—"),
+    ]
+    pdf.set_font(FONT, "", 8.5)
+    label_style = FontFace(family=FONT, color=INK_SECONDARY, fill_color=PANEL)
+    with pdf.table(
+        col_widths=(22, 38, 18, 42),
+        first_row_as_headings=False,
+        borders_layout="NONE",
+        text_align=("LEFT", "LEFT", "LEFT", "LEFT"),
+        line_height=5,
+        padding=(1, 2),
+    ) as table:
+        for label1, value1, label2, value2 in rows:
+            row = table.row()
+            row.cell(label1, style=label_style)
+            row.cell(value1)
+            row.cell(label2, style=label_style)
+            row.cell(value2)
+    pdf.ln(4)
+
+    # KPI tiles: 2 rows × 3
+    gap = 3
+    tile_w = (pdf.epw - 2 * gap) / 3
+    tile_h = 22
+    pulse = summary.pulse
+    target = analysis.target
+    target_counts = summary.target
+    tiles = [
+        (
+            tr.t("pdf.kpi.mean_bp"),
+            f"{summary.mean_systolic}/{summary.mean_diastolic} mmHg",
+            None,
+            summary.mean_category,
+        ),
+        (
+            tr.t("pdf.kpi.mean_pulse"),
+            tr.t("pdf.kpi.pulse_value", value=pulse.mean_rounded) if pulse else "—",
+            tr.t("pdf.kpi.range", low=tr.number(pulse.min), high=tr.number(pulse.max))
+            if pulse
+            else None,
+            None,
+        ),
+        (
+            tr.t("pdf.kpi.readings"),
+            str(summary.count),
+            tr.t("pdf.kpi.readings_sub", days=summary.day_count),
+            None,
+        ),
+        (
+            tr.t("pdf.kpi.afib"),
+            str(summary.afib),
+            tr.t(
+                "pdf.kpi.afib_sub",
+                percent=tr.percent(analysis.percent(summary.afib)),
+                ihb=summary.irregular_heartbeat,
+            ),
+            None,
+        ),
+        (
+            tr.t(
+                "pdf.kpi.above_home",
+                systolic=analysis.home_systolic,
+                diastolic=analysis.home_diastolic,
+            ),
+            tr.percent(analysis.percent(summary.above_home)),
+            tr.t("pdf.kpi.of_readings", count=summary.above_home, total=summary.count),
+            None,
+        ),
+        (
+            tr.t("pdf.kpi.within_target", range=_target_text(tr, target)),
+            tr.percent(analysis.percent(target_counts["within"])),
+            tr.t(
+                "pdf.kpi.target_sub",
+                above=tr.percent(analysis.percent(target_counts["above"])),
+                below=tr.percent(analysis.percent(target_counts["below"])),
+            ),
+            None,
+        ),
+    ]
+    pdf.ensure_space(2 * tile_h + gap)
+    top = pdf.get_y()
+    for index, (label, value, sub, badge) in enumerate(tiles):
+        x = pdf.l_margin + (index % 3) * (tile_w + gap)
+        y = top + (index // 3) * (tile_h + gap)
+        pdf.set_fill_color(*_rgb(PANEL))
+        pdf.rect(x, y, tile_w, tile_h, style="F", round_corners=True, corner_radius=1.5)
+        pdf.set_xy(x + 3, y + 2.5)
+        pdf.set_font(FONT, "", 7.5)
+        pdf.set_text_color(*_rgb(INK_SECONDARY))
+        pdf.cell(tile_w - 6, 4, label)
+        pdf.set_xy(x + 3, y + 7.5)
+        pdf.set_font(FONT, "B", 15)
+        pdf.set_text_color(*_rgb(INK))
+        pdf.cell(tile_w - 6, 8, value)
+        if badge is not None:
+            pdf.badge(x + 3, y + 16, tr.category(scheme, badge), badge)
+        elif sub:
+            pdf.set_xy(x + 3, y + 16)
+            pdf.set_font(FONT, "", 7.5)
+            pdf.set_text_color(*_rgb(INK_SECONDARY))
+            pdf.cell(tile_w - 6, 4, sub)
+            pdf.set_text_color(*_rgb(INK))
+    pdf.set_xy(pdf.l_margin, top + 2 * tile_h + gap + 5)
+
+    # Statistics
+    pdf.heading(tr.t("pdf.statistics"))
+    pdf.set_font(FONT, "", 8.5)
+    stats_rows = [
+        (tr.t("pdf.stat.systolic"), summary.systolic),
+        (tr.t("pdf.stat.diastolic"), summary.diastolic),
+        (tr.t("pdf.stat.pulse"), summary.pulse),
+        (tr.t("pdf.stat.pulse_pressure"), summary.pulse_pressure),
+        (tr.t("pdf.stat.mean_arterial"), summary.mean_arterial),
+    ]
+    with pdf.table(
+        col_widths=(60, 20, 20, 20, 20),
+        headings_style=pdf.table_heading_style(),
+        borders_layout="HORIZONTAL_LINES",
+        text_align=("LEFT", "RIGHT", "RIGHT", "RIGHT", "RIGHT"),
+        line_height=5,
+        padding=(0.8, 2),
+    ) as table:
+        table.row(
+            [
+                "",
+                tr.t("pdf.stat.mean"),
+                tr.t("pdf.stat.sd"),
+                tr.t("pdf.stat.min"),
+                tr.t("pdf.stat.max"),
+            ]
+        )
+        for label, stat in stats_rows:
+            if stat is None:
+                table.row([label, "—", "—", "—", "—"])
+                continue
+            table.row(
+                [
+                    label,
+                    tr.number(stat.mean, 1),
+                    tr.number(stat.sd, 1) if stat.sd else "—",
+                    tr.number(stat.min),
+                    tr.number(stat.max),
+                ]
+            )
+    pdf.ln(4)
+
+    # Classification
+    pdf.heading(tr.t("pdf.classification", scheme=tr.scheme_name(scheme)))
+    pdf.set_font(FONT, "", 8.5)
+    with pdf.table(
+        col_widths=(56, 26, 14, 26, 18, 20),
+        headings_style=pdf.table_heading_style(),
+        borders_layout="HORIZONTAL_LINES",
+        text_align=("LEFT", "CENTER", "CENTER", "CENTER", "RIGHT", "RIGHT"),
+        line_height=5,
+        padding=(0.8, 2),
+    ) as table:
+        table.row(
+            [
+                tr.t("pdf.category"),
+                tr.t("pdf.systolic_mmhg"),
+                "",
+                tr.t("pdf.diastolic_mmhg"),
+                tr.t("pdf.count"),
+                tr.t("pdf.share"),
+            ]
+        )
+        for category, count in analysis.categories:
+            text = scheme.range_text(category)
+            row = table.row()
+            row.cell(
+                tr.category(scheme, category),
+                style=FontFace(
+                    family=FONT, emphasis="B", color=category.text_color, fill_color=category.color
+                ),
+            )
+            row.cell(text.systolic)
+            row.cell(
+                tr.t(f"pdf.joiner.{text.joiner}"),
+                style=FontFace(family=FONT, color=INK_SECONDARY, size_pt=7),
+            )
+            row.cell(text.diastolic)
+            row.cell(str(count))
+            row.cell(tr.percent(analysis.percent(count)))
+    pdf.ln(3)
+
+    reference_key = f"reference.{scheme.key}"
+    pdf.paragraph(
+        tr.t("pdf.note.classification", reference=tr.t(reference_key))
+        if tr.has(reference_key)
+        else tr.t("pdf.note.custom_scheme")
+    )
+    pdf.ln(1)
+    pdf.paragraph(
+        tr.t(
+            "pdf.note.home_threshold",
+            systolic=analysis.home_systolic,
+            diastolic=analysis.home_diastolic,
+        )
+    )
+    pdf.ln(1)
+    pdf.paragraph(_target_note(tr, ctx))
+    pdf.ln(1)
+    pdf.paragraph(tr.t(f"pdf.note.truread_{ctx.truread_mode}"))
+    pdf.ln(1)
+    pdf.paragraph(tr.t("pdf.disclaimer"), color=INK)
+
+
+def _target_text(tr: Translator, target) -> str:
+    def span(low: int | None, high: int | None) -> str:
+        if low is not None and high is not None:
+            return f"{low}–{high}"
+        if high is not None:
+            return f"≤{high}"
+        if low is not None:
+            return f"≥{low}"
+        return "—"
+
+    return (
+        f"{span(target.systolic_min, target.systolic_max)}/"
+        f"{span(target.diastolic_min, target.diastolic_max)}"
+    )
+
+
+def _target_note(tr: Translator, ctx: ReportContext) -> str:
+    target = ctx.analysis.target
+    source = target.source.removesuffix("_modified")
+    text = tr.t(
+        f"pdf.note.target.{source}",
+        range=_target_text(tr, target),
+        age=ctx.age if ctx.age is not None else "—",
+    )
+    if target.source.endswith("_modified"):
+        text += " " + tr.t("pdf.note.target.modified")
+    return text
+
+
+def _charts(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
+    pdf.add_page()
+    pdf.heading(tr.t("pdf.trend"))
+    height = pdf.png(charts.trend_chart(ctx.analysis, tr), pdf.epw)
+    pdf.set_y(pdf.get_y() + height + 2)
+    pdf.paragraph(tr.t("pdf.trend_note"))
+    pdf.ln(5)
+    pdf.heading(tr.t("pdf.distribution", scheme=tr.scheme_name(ctx.analysis.scheme)))
+    height = pdf.png(charts.category_chart(ctx.analysis, tr), pdf.epw)
+    pdf.set_y(pdf.get_y() + height + 2)
+
+
+def _group_table(
+    pdf: _ReportPDF, tr: Translator, first_column: str, rows: Sequence[tuple[list[str], GroupStats]]
+) -> None:
+    pdf.set_font(FONT, "", 8)
+    with pdf.table(
+        col_widths=(30, 22, 10, 39, 39, 40),
+        headings_style=pdf.table_heading_style(),
+        borders_layout="HORIZONTAL_LINES",
+        text_align=("LEFT", "LEFT", "RIGHT", "RIGHT", "RIGHT", "RIGHT"),
+        line_height=4.8,
+        padding=(0.8, 2),
+    ) as table:
+        table.row(
+            [
+                first_column,
+                "",
+                tr.t("pdf.n"),
+                tr.t("pdf.systolic_mean_range"),
+                tr.t("pdf.diastolic_mean_range"),
+                tr.t("pdf.pulse_mean_range"),
+            ]
+        )
+        for labels, stats in rows:
+            table.row(
+                [
+                    *labels,
+                    str(stats.count),
+                    _mean_range(tr, stats.systolic),
+                    _mean_range(tr, stats.diastolic),
+                    _mean_range(tr, stats.pulse),
+                ]
+            )
+
+
+def _analysis(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
+    analysis = ctx.analysis
+    pdf.add_page()
+    pdf.heading(tr.t("pdf.time_of_day"))
+    _group_table(
+        pdf,
+        tr,
+        tr.t("pdf.period_column"),
+        [([tr.period(p), p.span], stats) for p, stats in analysis.periods],
+    )
+    pdf.ln(6)
+
+    half = (pdf.epw - 4) / 2
+    period_png = charts.period_chart(analysis, tr)
+    weekday_png = charts.weekday_chart(analysis, tr)
+    height = max(half * _png_size(png)[1] / _png_size(png)[0] for png in (period_png, weekday_png))
+    pdf.ensure_space(height + 8)
+    pdf.set_font(FONT, "B", 9)
+    top = pdf.get_y()
+    pdf.cell(half, 5, tr.t("pdf.by_time_of_day"))
+    pdf.set_x(pdf.l_margin + half + 4)
+    pdf.cell(half, 5, tr.t("pdf.by_weekday"))
+    pdf.set_y(top + 6)
+    pdf.png(period_png, half)
+    pdf.png(weekday_png, half, x=pdf.l_margin + half + 4)
+    pdf.set_y(top + 6 + height + 4)
+
+    pdf.subheading(tr.t("pdf.by_weekday"))
+    _group_table(
+        pdf,
+        tr,
+        tr.t("pdf.weekday_column"),
+        [([tr.weekday(i), ""], stats) for i, stats in enumerate(analysis.weekdays)],
+    )
+    pdf.ln(6)
+
+    pdf.heading(tr.t("pdf.daily_averages"))
+    pdf.set_font(FONT, "", 8)
+    with pdf.table(
+        col_widths=(26, 12, 10, 16, 16, 16, 62, 22),
+        headings_style=pdf.table_heading_style(),
+        borders_layout="HORIZONTAL_LINES",
+        text_align=("LEFT", "LEFT", "RIGHT", "RIGHT", "RIGHT", "RIGHT", "LEFT", "RIGHT"),
+        line_height=4.8,
+        padding=(0.8, 2),
+    ) as table:
+        table.row(
+            [
+                tr.t("pdf.date"),
+                tr.t("pdf.day"),
+                tr.t("pdf.n"),
+                tr.t("pdf.sys"),
+                tr.t("pdf.dia"),
+                tr.t("pdf.pulse"),
+                tr.t("pdf.category_of_mean"),
+                tr.t("detection.afib"),
+            ]
+        )
+        for day, stats in analysis.days:
+            assert stats.systolic and stats.diastolic
+            category = analysis.scheme.classify(
+                stats.systolic.mean_rounded, stats.diastolic.mean_rounded
+            )
+            row = table.row()
+            row.cell(tr.date(day))
+            row.cell(tr.weekday_short(day.weekday()))
+            row.cell(str(stats.count))
+            row.cell(str(stats.systolic.mean_rounded))
+            row.cell(str(stats.diastolic.mean_rounded))
+            row.cell(str(stats.pulse.mean_rounded) if stats.pulse else "—")
+            row.cell(
+                tr.category(analysis.scheme, category),
+                style=FontFace(
+                    family=FONT, emphasis="B", color=category.text_color, fill_color=category.color
+                ),
+            )
+            row.cell(
+                str(stats.afib) if stats.afib else "",
+                style=FontFace(family=FONT, emphasis="B", color=AFIB),
+            )
+
+
+def _details(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
+    analysis = ctx.analysis
+    pdf.add_page()
+    pdf.heading(tr.t("pdf.details"))
+    pdf.set_font(FONT, "", 7.5)
+    component_style = FontFace(family=FONT, color="#8A8A8A", size_pt=7)
+    with pdf.table(
+        col_widths=(22, 11, 10, 10, 13, 46, 28, 40),
+        headings_style=pdf.table_heading_style(),
+        borders_layout="HORIZONTAL_LINES",
+        text_align=("LEFT", "LEFT", "RIGHT", "RIGHT", "RIGHT", "LEFT", "LEFT", "LEFT"),
+        line_height=4.4,
+        padding=(0.7, 1.5),
+    ) as table:
+        table.row(
+            [
+                tr.t("pdf.date"),
+                tr.t("pdf.time"),
+                tr.t("pdf.sys"),
+                tr.t("pdf.dia"),
+                tr.t("pdf.pulse"),
+                tr.t("pdf.category"),
+                tr.t("pdf.detections"),
+                tr.t("pdf.notes"),
+            ]
+        )
+        for reading, category in zip(analysis.readings, analysis.reading_categories, strict=True):
+            row = table.row()
+            row.cell(tr.date(reading.timestamp))
+            row.cell(tr.time(reading.timestamp))
+            row.cell(str(reading.systolic))
+            row.cell(str(reading.diastolic))
+            row.cell(str(reading.pulse) if reading.pulse is not None else "—")
+            row.cell(
+                tr.category(analysis.scheme, category),
+                style=FontFace(
+                    family=FONT,
+                    emphasis="B",
+                    size_pt=7,
+                    color=category.text_color,
+                    fill_color=category.color,
+                ),
+            )
+            row.cell(_detections(tr, reading), style=FontFace(family=FONT, color=AFIB))
+            row.cell(_notes(tr, reading))
+            if ctx.show_truread_individual and reading.kind is MeasurementKind.AVERAGE:
+                for part in reading.components:
+                    sub = table.row(style=component_style)
+                    sub.cell("↳", align="RIGHT")
+                    sub.cell(tr.time(part.timestamp))
+                    sub.cell(str(part.systolic))
+                    sub.cell(str(part.diastolic))
+                    sub.cell(str(part.pulse) if part.pulse is not None else "—")
+                    sub.cell("")
+                    sub.cell(_detections(tr, part))
+                    sub.cell(tr.t("pdf.truread_single"))
+
+
+# --------------------------------------------------------------------------- entry point
+
+
+def output_filename(start: date, end: date, language: str) -> str:
+    return f"bp_report_{start.isoformat()}_{end.isoformat()}_{language}.pdf"
+
+
+def render_pdf(ctx: ReportContext, tr: Translator, path: Path) -> Path:
+    """Render the report to ``path`` and return it."""
+    period = f"{tr.date(ctx.period_start)} – {tr.date(ctx.period_end)}"
+    header = " · ".join(part for part in (tr.t("report.title"), ctx.patient.name, period) if part)
+    footer = tr.t("pdf.footer", date=tr.datetime(ctx.generated), version=__version__)
+    pdf = _ReportPDF(tr, header, footer)
+    pdf.set_title(f"{tr.t('report.title')} – {period}")
+    pdf.set_creator(f"omron-bp-report {__version__}")
+    pdf.set_lang(tr.language)
+    if ctx.patient.name:
+        pdf.set_subject(ctx.patient.name)
+    pdf.add_page()
+
+    sections = ctx.sections
+    if sections.get("summary", True):
+        _summary(pdf, ctx, tr)
+    else:
+        pdf.set_font(FONT, "B", 20)
+        pdf.cell(0, 10, tr.t("report.title"), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    if sections.get("charts", True):
+        _charts(pdf, ctx, tr)
+    if sections.get("analysis", True):
+        _analysis(pdf, ctx, tr)
+    if sections.get("details", True):
+        _details(pdf, ctx, tr)
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pdf.output(str(path))
+    return path

@@ -1,1 +1,257 @@
 # omron-bp-report
+
+Turn CSV exports from the **OMRON connect** app into a clear, printable **PDF blood pressure
+report**, in **English or Slovak**.
+
+The tool was built for the OMRON M7 Intelli IT AFib (readings synced over Bluetooth to
+OMRON connect and exported as CSV). It should also work with other OMRON monitors whose
+export has the same columns. Only blood pressure and pulse are reported.
+
+> **Not a medical device, not an OMRON product.** The report is for information only and
+> does not replace a physician. This project is not affiliated with OMRON. See the
+> [Disclaimer](#disclaimer).
+
+## What the report contains
+
+1. **Summary**: patient details, average BP and its category, average pulse, number of
+   readings, possible AFib detections, the share of readings at or above the home threshold,
+   the share within the personal target range, a statistics table (mean, SD, min, max, also
+   for pulse pressure and mean arterial pressure) and the classification table with counts.
+2. **Charts**: every reading over time with daily means, the home threshold and the personal
+   target band (pulse in a separate panel), and the number of readings per category.
+3. **Analysis**: min/mean/max by time of day (night, morning, afternoon, evening) and by
+   day of the week, and a table of daily averages.
+4. **Detailed readings**: every reading with its category, detections (AFib, irregular
+   heartbeat, body movement), TruRead marks and notes.
+
+## Requirements
+
+- Python 3.11 or newer
+- `matplotlib` and `fpdf2` (installed automatically)
+
+## Installation
+
+```powershell
+git clone https://github.com/stanoba/omron-bp-report.git
+cd omron-bp-report
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -e .
+```
+
+On Linux/macOS activate the environment with `source .venv/bin/activate`.
+
+## Getting the data
+
+1. Sync the monitor with the OMRON connect app over Bluetooth.
+2. In OMRON connect, export your readings as **CSV**. The file is named like
+   `Your Requested OMRON Report from 1 Jan 2026 to 31 Jan 2026.csv`. The exact menu
+   depends on the app version.
+3. Copy the CSV file(s) to your computer, for example into a `data/` folder in this
+   repository. `data/` is git-ignored.
+
+## Usage
+
+```powershell
+copy config.example.toml config.toml   # then edit config.toml
+omron-bp-report "data\Your Requested OMRON Report from 1 Jan 2026 to 31 Jan 2026.csv"
+```
+
+The PDF is written to `reports/bp_report_<from>_<to>_<language>.pdf` and a short summary
+is printed. For the synthetic sample in this repository
+(`omron-bp-report tests\fixtures\omron_sample.csv`):
+
+```
+Blood pressure report 2 Mar 2026 – 15 Mar 2026
+Readings: 28 (days: 14, files: 1)
+Average: 131/84 mmHg, pulse 70 bpm – High normal
+Possible AFib detected: 2
+At or above the home threshold 135/85: 61%
+PDF saved: reports\bp_report_2026-03-02_2026-03-15_en.pdf
+```
+
+More examples:
+
+```powershell
+# Slovak report
+omron-bp-report data\export.csv --lang sk
+
+# Several exports (overlapping rows are removed), a whole folder or a glob pattern
+omron-bp-report data\
+omron-bp-report "data\*.csv" --from 2026-11-01 --to 2026-11-30
+
+# Another classification scheme, another output file
+omron-bp-report data\export.csv --scheme esc2024 -o reports\november.pdf
+```
+
+`python -m omron_bp_report` works the same as `omron-bp-report`.
+
+| Option | Meaning |
+|---|---|
+| `INPUT ...` | CSV file(s), folder(s) or glob pattern(s) |
+| `-c, --config PATH` | config file (default `./config.toml`; without one, defaults are used) |
+| `-l, --lang en\|sk` | report language (overrides `report.language`) |
+| `--from YYYY-MM-DD`, `--to YYYY-MM-DD` | limit the report period |
+| `-s, --scheme esh2023\|esc2024\|aha2017\|custom` | classification scheme |
+| `--truread average\|individual` | how TruRead series are counted (see below) |
+| `-o, --output PATH` | output PDF file, or folder for the generated file name |
+| `-v, --verbose` | show a traceback on errors |
+
+## Configuration
+
+`config.toml` holds personal data and is **git-ignored**. Start from
+[`config.example.toml`](config.example.toml); every setting is optional.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `patient.name` | – | name shown in the report |
+| `patient.birth_date` | – | `YYYY-MM-DD`; used for the age and the age-based target |
+| `patient.sex` | – | `male`, `female` or `other` (shown only) |
+| `report.language` | `en` | `en` or `sk` |
+| `report.output_dir` | `reports` | output folder |
+| `report.classification` | `esh2023` | `esh2023`, `esc2024`, `aha2017` or `custom` |
+| `report.truread` | `average` | `average` or `individual` |
+| `report.show_truread_individual` | `false` | list the individual TruRead measurements in the details |
+| `report.sections.*` | `true` | `summary`, `charts`, `analysis`, `details` on or off |
+| `thresholds.home_systolic` / `home_diastolic` | `135` / `85` | home hypertension threshold |
+| `targets.mode` | `auto` | `auto` (by age) or `custom` |
+| `targets.systolic_min` … `diastolic_max` | – | override the target limits |
+| `time_of_day.periods` | 4 periods | list of `{ key, start, end, label }` |
+| `[[custom_scheme]]` | – | categories of the custom scheme |
+
+Unknown keys produce a warning; invalid values stop the program with a message that names
+the key.
+
+## Classification and targets
+
+Each reading is classified with the selected scheme. A reading falls into the **highest
+category reached by its systolic or diastolic value** (the "and/or" rule of the guidelines).
+
+**ESH 2023** (`esh2023`, default; the same categories as ESC/ESH 2018 and the OMRON app):
+
+| Category | Systolic | | Diastolic |
+|---|---|---|---|
+| Optimal | <120 | and | <80 |
+| Normal | 120–129 | and/or | 80–84 |
+| High normal | 130–139 | and/or | 85–89 |
+| Grade 1 hypertension | 140–159 | and/or | 90–99 |
+| Grade 2 hypertension | 160–179 | and/or | 100–109 |
+| Grade 3 hypertension | ≥180 | and/or | ≥110 |
+| Isolated systolic hypertension | ≥140 | and | <90 |
+
+Isolated systolic hypertension is counted as its own category, as in the OMRON report.
+
+**ESC 2024** (`esc2024`): Non-elevated <120 and <70 · Elevated 120–139 and/or 70–89 ·
+Hypertension ≥140 and/or ≥90.
+
+**ACC/AHA 2017** (`aha2017`): Normal <120 and <80 · Elevated 120–129 and <80 · Stage 1
+130–139 or 80–89 · Stage 2 ≥140 or ≥90 · Hypertensive crisis >180 and/or >120.
+
+**Custom** (`custom`): your own categories in `[[custom_scheme]]`, see the example config.
+
+**Home threshold.** Home readings are usually lower than office readings. ESH defines
+hypertension in home measurements as **≥135/85 mmHg**. The report shows the share of
+readings at or above this threshold (configurable).
+
+**Personal target by age.** Guidelines do not change the BP categories with age, but they
+do change the treatment targets. With `targets.mode = "auto"` the target range comes from
+the 2023 ESH Guidelines for the patient's age:
+
+| Age | Systolic | Diastolic |
+|---|---|---|
+| 18–64 | 120–129 | 70–79 |
+| 65–79 | 130–139 | 70–79 |
+| 80+ | 140–150 | 70–79 |
+
+These are office targets, applied to home readings as an approximation. Any limit can be
+changed in `[targets]`, for example to the values your physician recommends.
+
+References:
+
+- Mancia G. et al. *2023 ESH Guidelines for the management of arterial hypertension.*
+  Journal of Hypertension, 2023.
+- McEvoy J. W. et al. *2024 ESC Guidelines for the management of elevated blood pressure
+  and hypertension.* European Heart Journal, 2024.
+- Whelton P. K. et al. *2017 ACC/AHA Guideline for the Prevention, Detection, Evaluation,
+  and Management of High Blood Pressure in Adults.* Hypertension, 2018.
+
+## TruRead
+
+In TruRead mode the monitor takes three measurements in a row. The export contains the
+three individual rows (`TruRead`) and one row with their average (`Average`).
+
+- `truread = "average"` (default): a series counts as **one reading**, the device's
+  average, like in the OMRON connect report. The individual measurements can be listed
+  under it in the details (`show_truread_individual = true`).
+- `truread = "individual"`: every measurement counts and the averages are dropped, so
+  nothing is counted twice.
+
+All averages are rounded half-up (66.5 → 67), like in the OMRON app.
+
+## Development
+
+```powershell
+pip install -e ".[dev]"
+pytest
+ruff check src tests
+ruff format src tests
+```
+
+Test data in `tests/fixtures/` is synthetic. Do not commit real health data: `*.csv`
+(except the fixtures), `*.pdf`, `data/`, `reports/` and `config.toml` are git-ignored.
+
+Translations live in `src/omron_bp_report/locales/*.toml`. A test checks that every
+language has the same keys and placeholders. To add a language, copy `en.toml`,
+translate it and add its code to `LANGUAGES` in `i18n.py`.
+
+If the console shows `?` instead of accented characters when you redirect the output, set
+`PYTHONUTF8=1`.
+
+## Disclaimer
+
+**Not medical advice.** This software is not a medical device and is not certified for
+clinical use. The report is generated automatically from home measurements and is for
+information only. It is not a diagnosis and does not replace a consultation with a
+physician. Never start, stop or change any treatment based on this report alone. If you
+have symptoms or very high readings, contact a physician or emergency services.
+
+**No guarantee of correctness.** The categories, thresholds and target ranges are taken
+from published guidelines (see [Classification and targets](#classification-and-targets))
+and may be simplified, outdated or unsuitable for a particular patient. The age-based
+targets are office values applied to home readings as an approximation. The "possible
+AFib" and other detections are copied from the monitor's export as they are; this tool
+does not evaluate them. Always check the values against the original data.
+
+**Not affiliated with OMRON.** This is an independent open source project. It is not
+affiliated with, endorsed, sponsored or supported by OMRON Healthcare Co., Ltd. or any
+of its subsidiaries. OMRON, OMRON connect, TruRead and Intelli IT are trademarks of
+their respective owners and are used here only to describe compatibility. The CSV format
+is not documented publicly and may change with any app update.
+
+**Privacy.** The tool runs locally and sends no data anywhere. Exports, the config file
+and the generated PDFs contain health data and personal details: store and share them
+with care. They are git-ignored, so they are not committed by accident.
+
+**No warranty.** The software is provided "as is", without warranty of any kind, as
+stated in the [MIT License](LICENSE). The authors are not liable for any damage arising
+from its use.
+
+## Third-party software
+
+The tool uses these libraries, installed from PyPI; none of them is included in this
+repository:
+
+| Package | License |
+|---|---|
+| [matplotlib](https://matplotlib.org/) | Matplotlib License (PSF-based, BSD-compatible) |
+| [fpdf2](https://github.com/py-pdf/fpdf2) | LGPL-3.0 |
+| numpy, pillow, fonttools and other matplotlib dependencies | BSD, MIT and similar permissive licenses |
+
+The generated PDFs embed a subset of the **DejaVu Sans** font that ships with matplotlib
+(free license, embedding allowed). fpdf2 is used as an unmodified library. If you
+distribute a bundled build (for example a single `.exe`), include the fpdf2 license and
+let users replace that library, as the LGPL requires.
+
+## License
+
+[MIT](LICENSE)
