@@ -1,5 +1,10 @@
 # omron-bp-report
 
+![Example report: the summary page, the overview with the trend chart and events, and a page of detailed readings](docs/report-preview.png)
+
+<sub>Example made from the synthetic test data: the brief version (left and middle) and a page
+of detailed readings from the full report (right).</sub>
+
 Turn CSV exports from the **OMRON connect** app into a clear, printable **PDF blood pressure
 report**, in **English or Slovak**.
 
