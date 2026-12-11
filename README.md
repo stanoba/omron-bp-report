@@ -41,24 +41,27 @@ pip install -e .
 
 On Linux/macOS activate the environment with `source .venv/bin/activate`.
 
+If PowerShell refuses to run `Activate.ps1` (script execution is disabled), skip the
+activation and call the tool directly as `.venv\Scripts\omron-bp-report.exe`.
+
 ## Getting the data
 
 1. Sync the monitor with the OMRON connect app over Bluetooth.
 2. In OMRON connect, export your readings as **CSV**. The file is named like
    `Your Requested OMRON Report from 1 Jan 2026 to 31 Jan 2026.csv`. The exact menu
    depends on the app version.
-3. Copy the CSV file(s) to your computer, for example into a `data/` folder in this
-   repository. `data/` is git-ignored.
+3. Copy the CSV file(s) into the `data/` folder of this repository. The folder is part
+   of the repository, but everything you put in it is git-ignored.
 
 ## Usage
 
 ```powershell
 copy config.example.toml config.toml   # then edit config.toml
-omron-bp-report "data\Your Requested OMRON Report from 1 Jan 2026 to 31 Jan 2026.csv"
+omron-bp-report data                    # all CSV files in data/
 ```
 
-The PDF is written to `reports/bp_report_<from>_<to>_<language>.pdf` and a short summary
-is printed. For the synthetic sample in this repository
+The PDF is written to `reports/bp_report_<from>_<to>_<language>.pdf` (the contents of
+`reports/` are git-ignored too) and a short summary is printed. For the synthetic sample in this repository
 (`omron-bp-report tests\fixtures\omron_sample.csv`):
 
 ```
@@ -198,7 +201,8 @@ ruff format src tests
 ```
 
 Test data in `tests/fixtures/` is synthetic. Do not commit real health data: `*.csv`
-(except the fixtures), `*.pdf`, `data/`, `reports/` and `config.toml` are git-ignored.
+(except the fixtures), `*.pdf`, `config.toml` and the contents of `data/` and `reports/`
+are git-ignored. The two folders are kept in the repository by an empty `.gitkeep` file.
 
 Translations live in `src/omron_bp_report/locales/*.toml`. A test checks that every
 language has the same keys and placeholders. To add a language, copy `en.toml`,

@@ -1,7 +1,10 @@
 # Personal configuration and health data: never commit these
 config.toml
-data/
-reports/
+# data/ (input exports) and reports/ (generated PDFs) are kept empty in git
+data/*
+!data/.gitkeep
+reports/*
+!reports/.gitkeep
 *.csv
 !tests/fixtures/*.csv
 *.pdf
