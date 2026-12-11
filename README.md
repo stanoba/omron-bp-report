@@ -18,7 +18,8 @@ export has the same columns. Only blood pressure and pulse are reported.
    the share within the personal target range, a statistics table (mean, SD, min, max, also
    for pulse pressure and mean arterial pressure) and the classification table with counts.
 2. **Charts**: every reading over time with daily means, the home threshold and the personal
-   target band (pulse in a separate panel), and the number of readings per category.
+   target band (pulse in a separate panel), the [events](#events) from the config, and the
+   number of readings per category.
 3. **Analysis**: min/mean/max by time of day (night, morning, afternoon, evening) and by
    day of the week, and a table of daily averages.
 4. **Detailed readings**: every reading with its category, detections (AFib, irregular
@@ -131,9 +132,33 @@ omron-bp-report data\export.csv --scheme esc2024 -o reports\november.pdf
 | `targets.systolic_min` … `diastolic_max` | – | override the target limits |
 | `time_of_day.periods` | 4 periods | list of `{ key, start, end, label }` |
 | `[[custom_scheme]]` | – | categories of the custom scheme |
+| `[[event]]` | – | events with `date` and `description`, see [Events](#events) |
 
 Unknown keys produce a warning; invalid values stop the program with a message that names
 the key.
+
+### Events
+
+Note anything that may affect blood pressure, such as a medication change or an illness, as
+an `[[event]]` in `config.toml`:
+
+```toml
+[[event]]
+date = 2026-01-12
+description = "Ramipril 5 mg changed to 10 mg"
+
+[[event]]
+date = 2026-01-20
+description = "Flu with fever for three days"
+```
+
+Events within the report period are numbered by date, marked with a dotted line in the
+trend chart (at the start of their day) and listed under it with the same numbers. Events
+outside the period are left out, so one config can keep the whole history. A single-day
+report lists the events but draws no lines. In the brief version a long list of events
+makes the trend chart lower and, if needed, leaves out the category chart (page 1 has the
+same numbers), so the report stays at two pages. About a dozen events with one-line
+descriptions fit; a longer list continues on a third page.
 
 ## Classification and targets
 

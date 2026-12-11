@@ -11,7 +11,7 @@ from __future__ import annotations
 import io
 import math
 from collections.abc import Sequence
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 import matplotlib
 from matplotlib import dates as mdates
@@ -22,6 +22,7 @@ from matplotlib.ticker import FixedLocator, FuncFormatter, MaxNLocator
 
 from omron_bp_report.analysis import Analysis, GroupStats
 from omron_bp_report.i18n import Translator
+from omron_bp_report.models import Event
 
 SYSTOLIC = "#257DE0"
 DIASTOLIC = "#F47230"
@@ -29,6 +30,7 @@ PULSE = "#00B894"
 AFIB = "#DC3C3D"
 INK = "#191919"
 INK_SECONDARY = "#666666"
+EVENT = "#191919"
 GRID = "#E7E7E7"
 AXIS = "#C2C2C2"
 SURFACE = "#FFFFFF"
@@ -72,10 +74,15 @@ def _to_png(fig: Figure) -> bytes:
 # --------------------------------------------------------------------------- trend
 
 
-def trend_chart(analysis: Analysis, tr: Translator, height_in: float = 4.4) -> bytes:
+def trend_chart(
+    analysis: Analysis, tr: Translator, height_in: float = 4.4, events: Sequence[Event] = ()
+) -> bytes:
     """Every reading (sys filled, dia hollow), daily means, home threshold, target band.
 
     Pulse is drawn in a separate panel below on the same time axis (never a second y-axis).
+    ``events`` are marked with a dotted line at the start of their day, numbered from 1 in
+    the given order (the PDF lists them with the same numbers). A single-day chart has a
+    time-of-day axis, so it shows no event lines.
     """
     readings = analysis.readings
     target = analysis.target
@@ -163,6 +170,33 @@ def trend_chart(analysis: Analysis, tr: Translator, height_in: float = 4.4) -> b
         mew=0.5,
         zorder=3,
     )
+
+    # Events: one dotted line per day, labelled with the numbers of that day's events.
+    numbers_by_day: dict[date, list[int]] = {}
+    for number, event in enumerate(events, start=1):
+        numbers_by_day.setdefault(event.day, []).append(number)
+    marked_events = False
+    if day_count > 1:
+        for day, numbers in numbers_by_day.items():
+            x = datetime.combine(day, datetime.min.time())
+            if not first_day <= x <= last_day:
+                continue
+            for axis in (ax, ax_pulse):
+                axis.axvline(x, color=EVENT, lw=0.9, ls=(0, (1, 1.5)), zorder=2)
+            ax.text(
+                x,
+                0.985,
+                ",".join(str(n) for n in numbers),
+                transform=ax.get_xaxis_transform(),
+                ha="left" if x == first_day else "center",  # keep clear of the y-axis labels
+                va="top",
+                fontsize=6.5,
+                fontweight="bold",
+                color=INK,
+                bbox={"boxstyle": "round,pad=0.25", "fc": SURFACE, "ec": EVENT, "lw": 0.6},
+                zorder=5,
+            )
+            marked_events = True
 
     # Axes.
     low = min(
@@ -256,10 +290,15 @@ def trend_chart(analysis: Analysis, tr: Translator, height_in: float = 4.4) -> b
                 label=tr.t("chart.afib"),
             )
         )
+    if marked_events:
+        handles.append(
+            Line2D([], [], color=EVENT, lw=0.9, ls=(0, (1, 1.5)), label=tr.t("chart.event"))
+        )
+    # One row fits about seven entries (Slovak labels are the longest); more go on two rows.
     fig.legend(
         handles=handles,
         loc="outside upper center",
-        ncol=len(handles),
+        ncol=len(handles) if len(handles) <= 7 else math.ceil(len(handles) / 2),
         handlelength=1.6,
         columnspacing=1.2,
     )

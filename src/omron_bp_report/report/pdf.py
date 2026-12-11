@@ -22,7 +22,7 @@ from omron_bp_report import __url__, __version__, charts
 from omron_bp_report.analysis import Analysis, GroupStats, Stat
 from omron_bp_report.classification import Category
 from omron_bp_report.i18n import Translator
-from omron_bp_report.models import MeasurementKind, Patient, Reading
+from omron_bp_report.models import Event, MeasurementKind, Patient, Reading
 
 FONT = "DejaVu"
 FONT_DIR = Path(matplotlib.get_data_path()) / "fonts" / "ttf"
@@ -36,7 +36,16 @@ HEADING_FILL = "#E9ECEF"
 ZEBRA = "#F8F8F8"
 AFIB = "#DC3C3D"
 
-BRIEF_TREND_HEIGHT_IN = 3.8  # a lower trend chart, so the brief overview fits on one page
+# Brief overview: a lower trend chart, so the page also fits the time-of-day table and the
+# category chart. Events take room: the chart first gets a bit lower (down to
+# BRIEF_TREND_COMFORT_IN); if that is not enough, the category chart is left out (the
+# summary page has the same numbers) and the chart may get as low as BRIEF_TREND_MIN_IN.
+BRIEF_TREND_HEIGHT_IN = 3.8
+BRIEF_TREND_COMFORT_IN = 3.2
+BRIEF_TREND_MIN_IN = 2.6
+HEADING_MM = 10.5  # height of pdf.heading() including the space after it
+A4_HEIGHT_MM = 297
+MM_PER_IN = 25.4
 
 
 @dataclass(slots=True)
@@ -55,6 +64,7 @@ class ReportContext:
         default_factory=lambda: dict.fromkeys(("summary", "charts", "analysis", "details"), True)
     )
     layout: str = "full"
+    events: Sequence[Event] = ()  # events within the report period, sorted by date
     generated: datetime = field(default_factory=datetime.now)
 
 
@@ -69,8 +79,14 @@ def _png_size(data: bytes) -> tuple[int, int]:
 
 
 class _ReportPDF(FPDF):
-    def __init__(self, tr: Translator, header_text: str, footer_text: str) -> None:
-        super().__init__(orientation="P", unit="mm", format="A4")
+    def __init__(
+        self,
+        tr: Translator,
+        header_text: str,
+        footer_text: str,
+        page_format: str | tuple[float, float] = "A4",
+    ) -> None:
+        super().__init__(orientation="P", unit="mm", format=page_format)
         self.tr = tr
         self.header_text = header_text
         self.footer_text = footer_text
@@ -145,6 +161,12 @@ class _ReportPDF(FPDF):
         self.set_text_color(*_rgb(color))
         self.multi_cell(0, size * 0.5, text, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
         self.set_text_color(*_rgb(INK))
+
+    def chart_heading(self, text: str, png: bytes) -> None:
+        """A heading that always lands on the same page as the chart below it."""
+        px_w, px_h = _png_size(png)
+        self.ensure_space(HEADING_MM + self.epw * px_h / px_w)
+        self.heading(text)
 
     def png(self, data: bytes, width: float, x: float | None = None) -> float:
         """Place a PNG at the current position; returns its height in mm."""
@@ -472,15 +494,41 @@ def _target_note(tr: Translator, ctx: ReportContext) -> str:
     return text
 
 
+def _event_list(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
+    """Numbered events (the numbers match the labels in the trend chart)."""
+    if not ctx.events:
+        return
+    pdf.ln(3)
+    pdf.subheading(tr.t("pdf.events"))
+    pdf.set_font(FONT, "", 8)
+    with pdf.table(
+        col_widths=(8, 24, 148),
+        first_row_as_headings=False,
+        borders_layout="HORIZONTAL_LINES",
+        text_align=("CENTER", "LEFT", "LEFT"),
+        line_height=4.4,
+        padding=(0.7, 2),
+    ) as table:
+        for number, event in enumerate(ctx.events, start=1):
+            row = table.row()
+            row.cell(str(number), style=FontFace(family=FONT, emphasis="B"))
+            row.cell(tr.date(event.day))
+            row.cell(event.description)
+
+
 def _charts(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
     pdf.add_page()
     pdf.heading(tr.t("pdf.trend"))
-    height = pdf.png(charts.trend_chart(ctx.analysis, tr), pdf.epw)
+    height = pdf.png(charts.trend_chart(ctx.analysis, tr, events=ctx.events), pdf.epw)
     pdf.set_y(pdf.get_y() + height + 2)
     pdf.paragraph(tr.t("pdf.trend_note"))
+    _event_list(pdf, ctx, tr)
     pdf.ln(5)
-    pdf.heading(tr.t("pdf.distribution", scheme=tr.scheme_name(ctx.analysis.scheme)))
-    height = pdf.png(charts.category_chart(ctx.analysis, tr), pdf.epw)
+    category_png = charts.category_chart(ctx.analysis, tr)
+    pdf.chart_heading(
+        tr.t("pdf.distribution", scheme=tr.scheme_name(ctx.analysis.scheme)), category_png
+    )
+    height = pdf.png(category_png, pdf.epw)
     pdf.set_y(pdf.get_y() + height + 2)
 
 
@@ -605,20 +653,56 @@ def _analysis(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
 
 
 def _overview(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
-    """Second page of the brief layout: trend, time of day and categories."""
-    analysis = ctx.analysis
+    """Second page of the brief layout: trend, events, time of day and categories."""
+    category_png: bytes | None = charts.category_chart(ctx.analysis, tr)
+    overflow = _overview_overflow(ctx, tr, category_png)
+    if overflow > (BRIEF_TREND_HEIGHT_IN - BRIEF_TREND_COMFORT_IN) * MM_PER_IN:
+        category_png = None
+        overflow = _overview_overflow(ctx, tr, None)
+    trend_mm = max(BRIEF_TREND_HEIGHT_IN * MM_PER_IN - overflow, BRIEF_TREND_MIN_IN * MM_PER_IN)
+    trend_png = charts.trend_chart(ctx.analysis, tr, trend_mm / MM_PER_IN, ctx.events)
     pdf.add_page()
+    _overview_content(pdf, ctx, tr, category_png, trend_png=trend_png)
+
+
+def _overview_content(
+    pdf: _ReportPDF,
+    ctx: ReportContext,
+    tr: Translator,
+    category_png: bytes | None,
+    trend_png: bytes | None = None,
+    trend_height_mm: float = 0,
+) -> None:
+    """Lay out the overview; without ``trend_png`` only its space is left free."""
+    analysis = ctx.analysis
     pdf.heading(tr.t("pdf.trend"))
-    height = pdf.png(charts.trend_chart(analysis, tr, BRIEF_TREND_HEIGHT_IN), pdf.epw)
-    pdf.set_y(pdf.get_y() + height + 2)
+    if trend_png is not None:
+        trend_height_mm = pdf.png(trend_png, pdf.epw)
+    pdf.set_y(pdf.get_y() + trend_height_mm + 2)
     pdf.paragraph(tr.t("pdf.trend_note"))
+    _event_list(pdf, ctx, tr)
     pdf.ln(4)
     pdf.heading(tr.t("pdf.by_time_of_day"))
     _period_table(pdf, analysis, tr)
-    pdf.ln(4)
-    pdf.heading(tr.t("pdf.distribution", scheme=tr.scheme_name(analysis.scheme)))
-    height = pdf.png(charts.category_chart(analysis, tr), pdf.epw)
-    pdf.set_y(pdf.get_y() + height + 2)
+    if category_png is not None:
+        pdf.ln(4)
+        title = tr.t("pdf.distribution", scheme=tr.scheme_name(analysis.scheme))
+        pdf.chart_heading(title, category_png)
+        height = pdf.png(category_png, pdf.epw)
+        pdf.set_y(pdf.get_y() + height + 2)
+
+
+def _overview_overflow(ctx: ReportContext, tr: Translator, category_png: bytes | None) -> float:
+    """How many mm of the overview (with the default trend height) do not fit on A4.
+
+    The overview is laid out on a very tall probe page, so nothing breaks to a new page.
+    """
+    probe = _ReportPDF(tr, "", "", page_format=(210, 3 * A4_HEIGHT_MM))
+    probe.add_page()
+    trend_mm = BRIEF_TREND_HEIGHT_IN * MM_PER_IN
+    _overview_content(probe, ctx, tr, category_png, trend_height_mm=trend_mm)
+    available = A4_HEIGHT_MM - probe.t_margin - probe.b_margin
+    return max(0.0, probe.get_y() - probe.t_margin - available)
 
 
 def _details(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:

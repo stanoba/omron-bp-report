@@ -111,3 +111,40 @@ def test_layout_from_config_and_cli_override(sample_csv, tmp_path):
     assert main([str(sample_csv), "--layout", "full", "-o", "."]) == 0
     full = tmp_path / "bp_report_2026-03-02_2026-03-15_en.pdf"
     assert page_count(full) > 2
+
+
+def _events_config(path: Path, days: list[str], layout: str = "full", long: bool = True) -> Path:
+    blocks = [f'[report]\nlayout = "{layout}"\n']
+    for day in days:
+        text = (
+            f"Event on {day}: a medication change with a description long enough to wrap "
+            "onto a second line in the list of events in the PDF report"
+            if long
+            else f"Medication change on {day}"
+        )
+        blocks.append(f'[[event]]\ndate = {day}\ndescription = "{text}"\n')
+    path.write_text("\n".join(blocks), encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize(("count", "long"), [(2, True), (6, True), (12, False)])
+def test_brief_report_with_events_keeps_two_pages(sample_csv, tmp_path, count, long):
+    days = [f"2026-03-{day:02d}" for day in range(2, 2 + count)]
+    config = _events_config(tmp_path / "events.toml", days, layout="brief", long=long)
+    assert main([str(sample_csv), "-c", str(config), "-o", "brief.pdf"]) == 0
+    assert page_count(tmp_path / "brief.pdf") == 2
+
+
+def test_full_report_with_events(sample_csv, tmp_path):
+    days = ["2026-03-01", "2026-03-02", "2026-03-09", "2026-03-09", "2026-03-20"]
+    config = _events_config(tmp_path / "events.toml", days)
+    assert main([str(sample_csv), "-c", str(config), "--lang", "sk", "-o", "full.pdf"]) == 0
+    assert (tmp_path / "full.pdf").is_file()
+
+
+def test_single_day_report_with_event(write_csv, tmp_path):
+    from tests.conftest import SMALL_ROWS
+
+    config = _events_config(tmp_path / "events.toml", ["2026-01-16"], layout="brief")
+    assert main([str(write_csv(SMALL_ROWS)), "-c", str(config), "-o", "day.pdf"]) == 0
+    assert page_count(tmp_path / "day.pdf") == 2

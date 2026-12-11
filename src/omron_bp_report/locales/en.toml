@@ -83,8 +83,10 @@ home_threshold = "Home threshold {systolic}/{diastolic}"
 target_range = "Personal target"
 afib = "Possible AFib"
 n = "n={n}"
+event = "Event"
 
 [pdf]
+events = "Events"
 page = "Page {page}/{total}"
 footer = "Generated {date} · {url} {version} · This report is not a medical diagnosis"
 patient = "Patient"

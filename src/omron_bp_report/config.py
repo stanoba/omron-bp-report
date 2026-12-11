@@ -10,7 +10,7 @@ import re
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +18,7 @@ from omron_bp_report.analysis import DEFAULT_PERIODS, Period
 from omron_bp_report.classification import SCHEME_KEYS, Category
 from omron_bp_report.errors import AppError, Issue
 from omron_bp_report.i18n import LANGUAGES
-from omron_bp_report.models import Patient
+from omron_bp_report.models import Event, Patient
 from omron_bp_report.parser import TRUREAD_MODES
 
 DEFAULT_CONFIG_NAME = "config.toml"
@@ -68,6 +68,7 @@ class Config:
     targets: TargetOptions = field(default_factory=TargetOptions)
     periods: tuple[Period, ...] = DEFAULT_PERIODS
     custom_categories: tuple[Category, ...] | None = None
+    events: tuple[Event, ...] = ()
     path: Path | None = None
 
 
@@ -184,6 +185,24 @@ def _parse_periods(root: _Table) -> tuple[Period, ...]:
     return tuple(periods)
 
 
+def _parse_events(root: _Table) -> tuple[Event, ...]:
+    items = _list_of_tables(root.raw("event"), "event")
+    events = []
+    for index, item in enumerate(items):
+        table = _Table(item, f"event[{index}]", root.issues)
+        day = table.date("date")
+        if day is None:
+            raise AppError("config_missing_key", key=table.key("date"))
+        if isinstance(day, datetime):
+            day = day.date()
+        description = (table.str("description") or "").strip()
+        if not description:
+            raise AppError("config_missing_key", key=table.key("description"))
+        events.append(Event(day, description))
+        table.finish()
+    return tuple(sorted(events, key=lambda e: e.day))
+
+
 def _parse_custom_scheme(root: _Table) -> tuple[Category, ...] | None:
     items = _list_of_tables(root.raw("custom_scheme"), "custom_scheme")
     if not items:
@@ -261,6 +280,7 @@ def parse_config(data: Mapping[str, Any], path: Path | None = None) -> tuple[Con
         targets=targets,
         periods=_parse_periods(root),
         custom_categories=_parse_custom_scheme(root),
+        events=_parse_events(root),
         path=path,
     )
     root.finish()

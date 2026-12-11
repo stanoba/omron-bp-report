@@ -83,8 +83,10 @@ home_threshold = "Domáca hranica {systolic}/{diastolic}"
 target_range = "Osobný cieľ"
 afib = "Možná AFib"
 n = "n={n}"
+event = "Udalosť"
 
 [pdf]
+events = "Udalosti"
 page = "Strana {page}/{total}"
 footer = "Vytvorené {date} · {url} {version} · Tento report nie je lekárska diagnóza"
 patient = "Pacient"

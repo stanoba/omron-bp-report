@@ -52,6 +52,18 @@ periods = [
   { key = "evening",   start = "18:00", end = "24:00" },
 ]
 
+# Events that may affect blood pressure: a medication change, an illness, a stressful
+# period, ... Events within the report period are numbered, marked in the trend chart
+# (from the day they happened) and listed below it. Add one [[event]] block per event.
+#
+# [[event]]
+# date = 2026-01-12
+# description = "Ramipril 5 mg changed to 10 mg"
+#
+# [[event]]
+# date = 2026-01-20
+# description = "Flu with fever for three days"
+
 # Custom classification scheme, used only when [report] classification = "custom".
 # Categories go from the lowest to the most severe. A reading gets the most severe
 # category whose sys_from OR dia_from it reaches (both bounds inclusive). The first

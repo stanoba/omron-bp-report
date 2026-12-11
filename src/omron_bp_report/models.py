@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from enum import StrEnum
@@ -73,3 +74,19 @@ class Patient:
             return None
         before_birthday = (day.month, day.day) < (self.birth_date.month, self.birth_date.day)
         return day.year - self.birth_date.year - int(before_birthday)
+
+
+@dataclass(frozen=True, slots=True)
+class Event:
+    """Something that may affect blood pressure, such as a medication change or an illness.
+
+    Events come from ``[[event]]`` entries in the config file.
+    """
+
+    day: date
+    description: str
+
+
+def events_between(events: Iterable[Event], start: date, end: date) -> list[Event]:
+    """Events from ``start`` to ``end`` (both inclusive), sorted by date."""
+    return sorted((e for e in events if start <= e.day <= end), key=lambda e: e.day)

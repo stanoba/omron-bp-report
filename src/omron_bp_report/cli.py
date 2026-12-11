@@ -14,6 +14,7 @@ from omron_bp_report.classification import SCHEME_KEYS, get_scheme
 from omron_bp_report.config import LAYOUTS, Config, load_config
 from omron_bp_report.errors import AppError, Issue
 from omron_bp_report.i18n import LANGUAGES, Translator
+from omron_bp_report.models import events_between
 from omron_bp_report.parser import TRUREAD_MODES, expand_inputs, filter_by_date, load_readings
 from omron_bp_report.report.pdf import ReportContext, output_filename, render_pdf
 from omron_bp_report.targets import resolve_target
@@ -135,6 +136,7 @@ def run(args: argparse.Namespace, state: dict[str, str]) -> int:
         show_truread_individual=config.report.show_truread_individual,
         sections=config.report.sections,
         layout=layout,
+        events=events_between(config.events, start, end),
     )
     output = _output_path(args.output, config, start, end, language, layout)
     path = render_pdf(context, tr, output)
