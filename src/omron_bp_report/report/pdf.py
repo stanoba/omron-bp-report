@@ -32,9 +32,12 @@ INK_SECONDARY = "#666666"
 RULE = "#C2C2C2"
 ACCENT = "#257DE0"
 PANEL = "#F3F5F7"
-HEADING_FILL = "#E9ECEF"
-ZEBRA = "#F8F8F8"
+HEADING_FILL = "#595959"  # table heading row, white bold text
+HEADING_INK = "#FFFFFF"
+ROW_LIGHT = "#F2F2F2"  # table rows alternate light and dark grey
+ROW_DARK = "#D9D9D9"
 AFIB = "#DC3C3D"
+AFIB_INK = "#B42318"  # darker red for AFib text, readable on both row greys
 
 # Brief overview: a lower trend chart, so the page also fits the time-of-day table and the
 # category chart. Events take room: the chart first gets a bit lower (down to
@@ -187,7 +190,12 @@ class _ReportPDF(FPDF):
         self.set_text_color(*_rgb(INK))
 
     def table_heading_style(self) -> FontFace:
-        return FontFace(family=FONT, emphasis="B", color=INK, fill_color=HEADING_FILL)
+        return FontFace(family=FONT, emphasis="B", color=HEADING_INK, fill_color=HEADING_FILL)
+
+
+def _stripe(index: int, **style) -> FontFace:
+    """Row style: light and dark grey backgrounds alternate (index counted from 0)."""
+    return FontFace(fill_color=ROW_LIGHT if index % 2 == 0 else ROW_DARK, **style)
 
 
 # --------------------------------------------------------------------------- formatting helpers
@@ -374,7 +382,7 @@ def _summary(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
     with pdf.table(
         col_widths=(60, 20, 20, 20, 20),
         headings_style=pdf.table_heading_style(),
-        borders_layout="HORIZONTAL_LINES",
+        borders_layout="NONE",
         text_align=("LEFT", "RIGHT", "RIGHT", "RIGHT", "RIGHT"),
         line_height=5,
         padding=(0.8, 2),
@@ -388,18 +396,19 @@ def _summary(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
                 tr.t("pdf.stat.max"),
             ]
         )
-        for label, stat in stats_rows:
+        for index, (label, stat) in enumerate(stats_rows):
             if stat is None:
-                table.row([label, "—", "—", "—", "—"])
+                table.row([label, "—", "—", "—", "—"], style=_stripe(index))
                 continue
             table.row(
-                [
+                style=_stripe(index),
+                cells=[
                     label,
                     tr.number(stat.mean, 1),
                     tr.number(stat.sd, 1) if stat.sd else "—",
                     tr.number(stat.min),
                     tr.number(stat.max),
-                ]
+                ],
             )
     pdf.ln(4)
 
@@ -409,7 +418,7 @@ def _summary(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
     with pdf.table(
         col_widths=(56, 26, 14, 26, 18, 20),
         headings_style=pdf.table_heading_style(),
-        borders_layout="HORIZONTAL_LINES",
+        borders_layout="NONE",
         text_align=("LEFT", "CENTER", "CENTER", "CENTER", "RIGHT", "RIGHT"),
         line_height=5,
         padding=(0.8, 2),
@@ -424,9 +433,9 @@ def _summary(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
                 tr.t("pdf.share"),
             ]
         )
-        for category, count in analysis.categories:
+        for index, (category, count) in enumerate(analysis.categories):
             text = scheme.range_text(category)
-            row = table.row()
+            row = table.row(style=_stripe(index))
             row.cell(
                 tr.category(scheme, category),
                 style=FontFace(
@@ -504,13 +513,13 @@ def _event_list(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
     with pdf.table(
         col_widths=(8, 24, 148),
         first_row_as_headings=False,
-        borders_layout="HORIZONTAL_LINES",
+        borders_layout="NONE",
         text_align=("CENTER", "LEFT", "LEFT"),
         line_height=4.4,
         padding=(0.7, 2),
     ) as table:
         for number, event in enumerate(ctx.events, start=1):
-            row = table.row()
+            row = table.row(style=_stripe(number - 1))
             row.cell(str(number), style=FontFace(family=FONT, emphasis="B"))
             row.cell(tr.date(event.day))
             row.cell(event.description)
@@ -539,7 +548,7 @@ def _group_table(
     with pdf.table(
         col_widths=(30, 22, 10, 39, 39, 40),
         headings_style=pdf.table_heading_style(),
-        borders_layout="HORIZONTAL_LINES",
+        borders_layout="NONE",
         text_align=("LEFT", "LEFT", "RIGHT", "RIGHT", "RIGHT", "RIGHT"),
         line_height=4.8,
         padding=(0.8, 2),
@@ -554,15 +563,16 @@ def _group_table(
                 tr.t("pdf.pulse_mean_range"),
             ]
         )
-        for labels, stats in rows:
+        for index, (labels, stats) in enumerate(rows):
             table.row(
-                [
+                style=_stripe(index),
+                cells=[
                     *labels,
                     str(stats.count),
                     _mean_range(tr, stats.systolic),
                     _mean_range(tr, stats.diastolic),
                     _mean_range(tr, stats.pulse),
-                ]
+                ],
             )
 
 
@@ -611,7 +621,7 @@ def _analysis(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
     with pdf.table(
         col_widths=(26, 12, 10, 16, 16, 16, 62, 22),
         headings_style=pdf.table_heading_style(),
-        borders_layout="HORIZONTAL_LINES",
+        borders_layout="NONE",
         text_align=("LEFT", "LEFT", "RIGHT", "RIGHT", "RIGHT", "RIGHT", "LEFT", "RIGHT"),
         line_height=4.8,
         padding=(0.8, 2),
@@ -628,12 +638,12 @@ def _analysis(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
                 tr.t("detection.afib"),
             ]
         )
-        for day, stats in analysis.days:
+        for index, (day, stats) in enumerate(analysis.days):
             assert stats.systolic and stats.diastolic
             category = analysis.scheme.classify(
                 stats.systolic.mean_rounded, stats.diastolic.mean_rounded
             )
-            row = table.row()
+            row = table.row(style=_stripe(index))
             row.cell(tr.date(day))
             row.cell(tr.weekday_short(day.weekday()))
             row.cell(str(stats.count))
@@ -648,7 +658,7 @@ def _analysis(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
             )
             row.cell(
                 str(stats.afib) if stats.afib else "",
-                style=FontFace(family=FONT, emphasis="B", color=AFIB),
+                style=FontFace(family=FONT, emphasis="B", color=AFIB_INK),
             )
 
 
@@ -710,11 +720,10 @@ def _details(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
     pdf.add_page()
     pdf.heading(tr.t("pdf.details"))
     pdf.set_font(FONT, "", 7.5)
-    component_style = FontFace(family=FONT, color="#8A8A8A", size_pt=7)
     with pdf.table(
         col_widths=(22, 11, 10, 10, 13, 46, 28, 40),
         headings_style=pdf.table_heading_style(),
-        borders_layout="HORIZONTAL_LINES",
+        borders_layout="NONE",
         text_align=("LEFT", "LEFT", "RIGHT", "RIGHT", "RIGHT", "LEFT", "LEFT", "LEFT"),
         line_height=4.4,
         padding=(0.7, 1.5),
@@ -731,8 +740,9 @@ def _details(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
                 tr.t("pdf.notes"),
             ]
         )
-        for reading, category in zip(analysis.readings, analysis.reading_categories, strict=True):
-            row = table.row()
+        rows = zip(analysis.readings, analysis.reading_categories, strict=True)
+        for index, (reading, category) in enumerate(rows):
+            row = table.row(style=_stripe(index))
             row.cell(tr.date(reading.timestamp))
             row.cell(tr.time(reading.timestamp))
             row.cell(str(reading.systolic))
@@ -748,11 +758,11 @@ def _details(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
                     fill_color=category.color,
                 ),
             )
-            row.cell(_detections(tr, reading), style=FontFace(family=FONT, color=AFIB))
+            row.cell(_detections(tr, reading), style=FontFace(family=FONT, color=AFIB_INK))
             row.cell(_notes(tr, reading))
             if ctx.show_truread_individual and reading.kind is MeasurementKind.AVERAGE:
                 for part in reading.components:
-                    sub = table.row(style=component_style)
+                    sub = table.row(style=_stripe(index, color=INK_SECONDARY, size_pt=7))
                     sub.cell("↳", align="RIGHT")
                     sub.cell(tr.time(part.timestamp))
                     sub.cell(str(part.systolic))
