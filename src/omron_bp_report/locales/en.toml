@@ -11,6 +11,7 @@ weekdays_short = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
 [report]
 title = "Blood Pressure Report"
+brief = "Brief version"
 
 [scheme]
 esh2023 = "ESH 2023"

@@ -11,7 +11,7 @@ from pathlib import Path
 from omron_bp_report import __version__
 from omron_bp_report.analysis import analyze
 from omron_bp_report.classification import SCHEME_KEYS, get_scheme
-from omron_bp_report.config import Config, load_config
+from omron_bp_report.config import LAYOUTS, Config, load_config
 from omron_bp_report.errors import AppError, Issue
 from omron_bp_report.i18n import LANGUAGES, Translator
 from omron_bp_report.parser import TRUREAD_MODES, expand_inputs, filter_by_date, load_readings
@@ -56,6 +56,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="count TruRead series as one average or as individual readings",
     )
     parser.add_argument(
+        "--layout",
+        choices=LAYOUTS,
+        help="full report, or a brief two-page report (summary, trend, time of day)",
+    )
+    parser.add_argument(
+        "--brief",
+        dest="layout",
+        action="store_const",
+        const="brief",
+        help="same as --layout brief",
+    )
+    parser.add_argument(
         "-o",
         "--output",
         type=Path,
@@ -74,8 +86,10 @@ def _print_issues(tr: Translator, issues: Sequence[Issue]) -> None:
         )
 
 
-def _output_path(arg: Path | None, config: Config, start: date, end: date, lang: str) -> Path:
-    name = output_filename(start, end, lang)
+def _output_path(
+    arg: Path | None, config: Config, start: date, end: date, lang: str, layout: str
+) -> Path:
+    name = output_filename(start, end, lang, layout)
     if arg is None:
         return config.report.output_dir / name
     if arg.suffix.lower() == ".pdf":
@@ -91,6 +105,7 @@ def run(args: argparse.Namespace, state: dict[str, str]) -> int:
     _print_issues(tr, config_issues)
 
     truread_mode = args.truread or config.report.truread
+    layout = args.layout or config.report.layout
     paths = expand_inputs(args.inputs)
     result = load_readings(paths, truread_mode)
     _print_issues(tr, result.issues)
@@ -119,8 +134,10 @@ def run(args: argparse.Namespace, state: dict[str, str]) -> int:
         truread_mode=truread_mode,
         show_truread_individual=config.report.show_truread_individual,
         sections=config.report.sections,
+        layout=layout,
     )
-    path = render_pdf(context, tr, _output_path(args.output, config, start, end, language))
+    output = _output_path(args.output, config, start, end, language, layout)
+    path = render_pdf(context, tr, output)
 
     summary = analysis.summary
     print(tr.t("cli.summary_title", start=tr.date(start), end=tr.date(end)))

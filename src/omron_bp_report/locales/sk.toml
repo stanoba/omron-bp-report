@@ -11,6 +11,7 @@ weekdays_short = ["Po", "Ut", "St", "Št", "Pi", "So", "Ne"]
 
 [report]
 title = "Správa o krvnom tlaku"
+brief = "Skrátená verzia"
 
 [scheme]
 esh2023 = "ESH 2023"

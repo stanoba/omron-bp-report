@@ -72,14 +72,14 @@ def _to_png(fig: Figure) -> bytes:
 # --------------------------------------------------------------------------- trend
 
 
-def trend_chart(analysis: Analysis, tr: Translator) -> bytes:
+def trend_chart(analysis: Analysis, tr: Translator, height_in: float = 4.4) -> bytes:
     """Every reading (sys filled, dia hollow), daily means, home threshold, target band.
 
     Pulse is drawn in a separate panel below on the same time axis (never a second y-axis).
     """
     readings = analysis.readings
     target = analysis.target
-    fig = Figure(figsize=(FULL_WIDTH_IN, 4.4), layout="constrained")
+    fig = Figure(figsize=(FULL_WIDTH_IN, height_in), layout="constrained")
     ax, ax_pulse = fig.subplots(2, 1, sharex=True, height_ratios=(3, 1))
     for axis in (ax, ax_pulse):
         _style_axes(axis)

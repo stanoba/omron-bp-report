@@ -18,6 +18,7 @@ def test_defaults():
     assert config.report.language == "en"
     assert config.report.classification == "esh2023"
     assert config.report.truread == "average"
+    assert config.report.layout == "full"
     assert (config.home_systolic, config.home_diastolic) == (135, 85)
     assert config.targets.mode == "auto"
     assert [p.key for p in config.periods] == ["night", "morning", "afternoon", "evening"]
@@ -64,6 +65,7 @@ INVALID = "config_invalid_type"
     [
         ({"report": {"language": "de"}}, "config_invalid_value", "report.language"),
         ({"report": {"classification": "who"}}, "config_invalid_value", "report.classification"),
+        ({"report": {"layout": "short"}}, "config_invalid_value", "report.layout"),
         ({"patient": {"sex": "m"}}, "config_invalid_value", "patient.sex"),
         ({"thresholds": {"home_systolic": "135"}}, INVALID, "thresholds.home_systolic"),
         ({"thresholds": {"home_systolic": True}}, INVALID, "thresholds.home_systolic"),

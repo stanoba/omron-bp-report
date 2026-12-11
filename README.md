@@ -24,6 +24,11 @@ export has the same columns. Only blood pressure and pulse are reported.
 4. **Detailed readings**: every reading with its category, detections (AFib, irregular
    heartbeat, body movement), TruRead marks and notes.
 
+A **brief version** (`--brief`) has exactly two A4 pages, for a physician who needs the
+averages rather than every reading: the summary page, and a page with the trend chart,
+the time-of-day table and the readings per category. Its file name ends in `_brief`, so it
+does not replace the full report.
+
 ## Requirements
 
 - Python 3.11 or newer
@@ -79,6 +84,9 @@ More examples:
 # Slovak report
 omron-bp-report data\export.csv --lang sk
 
+# Brief two-page report for the physician
+omron-bp-report data --brief
+
 # Several exports (overlapping rows are removed), a whole folder or a glob pattern
 omron-bp-report data\
 omron-bp-report "data\*.csv" --from 2026-11-01 --to 2026-11-30
@@ -97,6 +105,7 @@ omron-bp-report data\export.csv --scheme esc2024 -o reports\november.pdf
 | `--from YYYY-MM-DD`, `--to YYYY-MM-DD` | limit the report period |
 | `-s, --scheme esh2023\|esc2024\|aha2017\|custom` | classification scheme |
 | `--truread average\|individual` | how TruRead series are counted (see below) |
+| `--layout full\|brief`, `--brief` | full report or the brief two-page version (overrides `report.layout`) |
 | `-o, --output PATH` | output PDF file, or folder for the generated file name |
 | `-v, --verbose` | show a traceback on errors |
 
@@ -115,7 +124,8 @@ omron-bp-report data\export.csv --scheme esc2024 -o reports\november.pdf
 | `report.classification` | `esh2023` | `esh2023`, `esc2024`, `aha2017` or `custom` |
 | `report.truread` | `average` | `average` or `individual` |
 | `report.show_truread_individual` | `false` | list the individual TruRead measurements in the details |
-| `report.sections.*` | `true` | `summary`, `charts`, `analysis`, `details` on or off |
+| `report.layout` | `full` | `full` or `brief` (two pages) |
+| `report.sections.*` | `true` | `summary`, `charts`, `analysis`, `details` on or off (full layout only) |
 | `thresholds.home_systolic` / `home_diastolic` | `135` / `85` | home hypertension threshold |
 | `targets.mode` | `auto` | `auto` (by age) or `custom` |
 | `targets.systolic_min` … `diastolic_max` | – | override the target limits |

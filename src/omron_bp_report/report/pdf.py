@@ -1,8 +1,9 @@
 """PDF report renderer (fpdf2, A4 portrait).
 
-Sections: summary, charts, analysis (time of day, weekday, daily averages) and
-detailed readings. Each one can be switched off in the config. Text uses DejaVu
-Sans, which ships with matplotlib and covers Slovak diacritics.
+Full layout: summary, charts, analysis (time of day, weekday, daily averages) and
+detailed readings; each section can be switched off in the config. Brief layout:
+exactly two pages, the summary and an overview (trend, time of day, categories).
+Text uses DejaVu Sans, which ships with matplotlib and covers Slovak diacritics.
 """
 
 from __future__ import annotations
@@ -35,6 +36,8 @@ HEADING_FILL = "#E9ECEF"
 ZEBRA = "#F8F8F8"
 AFIB = "#DC3C3D"
 
+BRIEF_TREND_HEIGHT_IN = 3.8  # a lower trend chart, so the brief overview fits on one page
+
 
 @dataclass(slots=True)
 class ReportContext:
@@ -51,6 +54,7 @@ class ReportContext:
     sections: dict[str, bool] = field(
         default_factory=lambda: dict.fromkeys(("summary", "charts", "analysis", "details"), True)
     )
+    layout: str = "full"
     generated: datetime = field(default_factory=datetime.now)
 
 
@@ -209,13 +213,10 @@ def _summary(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
     pdf.cell(0, 10, tr.t("report.title"), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     pdf.set_font(FONT, "", 10.5)
     pdf.set_text_color(*_rgb(INK_SECONDARY))
-    pdf.cell(
-        0,
-        6,
-        f"{tr.date(ctx.period_start)} – {tr.date(ctx.period_end)}",
-        new_x=XPos.LMARGIN,
-        new_y=YPos.NEXT,
-    )
+    subtitle = f"{tr.date(ctx.period_start)} – {tr.date(ctx.period_end)}"
+    if ctx.layout == "brief":
+        subtitle += f" · {tr.t('report.brief')}"
+    pdf.cell(0, 6, subtitle, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     pdf.set_text_color(*_rgb(INK))
     pdf.ln(3)
 
@@ -517,16 +518,20 @@ def _group_table(
             )
 
 
-def _analysis(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
-    analysis = ctx.analysis
-    pdf.add_page()
-    pdf.heading(tr.t("pdf.time_of_day"))
+def _period_table(pdf: _ReportPDF, analysis: Analysis, tr: Translator) -> None:
     _group_table(
         pdf,
         tr,
         tr.t("pdf.period_column"),
         [([tr.period(p), p.span], stats) for p, stats in analysis.periods],
     )
+
+
+def _analysis(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
+    analysis = ctx.analysis
+    pdf.add_page()
+    pdf.heading(tr.t("pdf.time_of_day"))
+    _period_table(pdf, analysis, tr)
     pdf.ln(6)
 
     half = (pdf.epw - 4) / 2
@@ -599,6 +604,23 @@ def _analysis(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
             )
 
 
+def _overview(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
+    """Second page of the brief layout: trend, time of day and categories."""
+    analysis = ctx.analysis
+    pdf.add_page()
+    pdf.heading(tr.t("pdf.trend"))
+    height = pdf.png(charts.trend_chart(analysis, tr, BRIEF_TREND_HEIGHT_IN), pdf.epw)
+    pdf.set_y(pdf.get_y() + height + 2)
+    pdf.paragraph(tr.t("pdf.trend_note"))
+    pdf.ln(4)
+    pdf.heading(tr.t("pdf.by_time_of_day"))
+    _period_table(pdf, analysis, tr)
+    pdf.ln(4)
+    pdf.heading(tr.t("pdf.distribution", scheme=tr.scheme_name(analysis.scheme)))
+    height = pdf.png(charts.category_chart(analysis, tr), pdf.epw)
+    pdf.set_y(pdf.get_y() + height + 2)
+
+
 def _details(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
     analysis = ctx.analysis
     pdf.add_page()
@@ -660,8 +682,9 @@ def _details(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
 # --------------------------------------------------------------------------- entry point
 
 
-def output_filename(start: date, end: date, language: str) -> str:
-    return f"bp_report_{start.isoformat()}_{end.isoformat()}_{language}.pdf"
+def output_filename(start: date, end: date, language: str, layout: str = "full") -> str:
+    suffix = "_brief" if layout == "brief" else ""
+    return f"bp_report_{start.isoformat()}_{end.isoformat()}_{language}{suffix}.pdf"
 
 
 def render_pdf(ctx: ReportContext, tr: Translator, path: Path) -> Path:
@@ -670,25 +693,33 @@ def render_pdf(ctx: ReportContext, tr: Translator, path: Path) -> Path:
     header = " · ".join(part for part in (tr.t("report.title"), ctx.patient.name, period) if part)
     footer = tr.t("pdf.footer", date=tr.datetime(ctx.generated), url=__url__, version=__version__)
     pdf = _ReportPDF(tr, header, footer)
-    pdf.set_title(f"{tr.t('report.title')} – {period}")
+    title = f"{tr.t('report.title')} – {period}"
+    if ctx.layout == "brief":
+        title += f" ({tr.t('report.brief')})"
+    pdf.set_title(title)
     pdf.set_creator(f"omron-bp-report {__version__}")
     pdf.set_lang(tr.language)
     if ctx.patient.name:
         pdf.set_subject(ctx.patient.name)
     pdf.add_page()
 
-    sections = ctx.sections
-    if sections.get("summary", True):
+    if ctx.layout == "brief":
+        # A fixed two-page layout; [report.sections] applies to the full layout only.
         _summary(pdf, ctx, tr)
+        _overview(pdf, ctx, tr)
     else:
-        pdf.set_font(FONT, "B", 20)
-        pdf.cell(0, 10, tr.t("report.title"), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
-    if sections.get("charts", True):
-        _charts(pdf, ctx, tr)
-    if sections.get("analysis", True):
-        _analysis(pdf, ctx, tr)
-    if sections.get("details", True):
-        _details(pdf, ctx, tr)
+        sections = ctx.sections
+        if sections.get("summary", True):
+            _summary(pdf, ctx, tr)
+        else:
+            pdf.set_font(FONT, "B", 20)
+            pdf.cell(0, 10, tr.t("report.title"), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        if sections.get("charts", True):
+            _charts(pdf, ctx, tr)
+        if sections.get("analysis", True):
+            _analysis(pdf, ctx, tr)
+        if sections.get("details", True):
+            _details(pdf, ctx, tr)
 
     path.parent.mkdir(parents=True, exist_ok=True)
     pdf.output(str(path))

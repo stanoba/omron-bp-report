@@ -25,6 +25,7 @@ DEFAULT_CONFIG_NAME = "config.toml"
 SEXES = ("male", "female", "other")
 TARGET_MODES = ("auto", "custom")
 SECTIONS = ("summary", "charts", "analysis", "details")
+LAYOUTS = ("full", "brief")
 _COLOR = re.compile(r"^#[0-9A-Fa-f]{6}$")
 _CLOCK = re.compile(r"^(\d{1,2}):(\d{2})$")
 
@@ -36,6 +37,7 @@ class ReportOptions:
     classification: str = "esh2023"
     truread: str = "average"
     show_truread_individual: bool = False
+    layout: str = "full"
     sections: dict[str, bool] = field(default_factory=lambda: dict.fromkeys(SECTIONS, True))
 
 
@@ -230,6 +232,7 @@ def parse_config(data: Mapping[str, Any], path: Path | None = None) -> tuple[Con
         classification=report_table.str("classification", "esh2023", SCHEME_KEYS),
         truread=report_table.str("truread", "average", TRUREAD_MODES),
         show_truread_individual=report_table.bool("show_truread_individual", False),
+        layout=report_table.str("layout", "full", LAYOUTS),
         sections={name: sections_table.bool(name, True) for name in SECTIONS},
     )
     sections_table.finish()

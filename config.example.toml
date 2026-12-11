@@ -16,8 +16,10 @@ classification = "esh2023"       # esh2023 | esc2024 | aha2017 | custom
 truread = "average"              # average: a TruRead series is one reading (as in the OMRON app)
                                  # individual: each of the three measurements is a reading
 show_truread_individual = false  # list the individual TruRead measurements in the details table
+layout = "full"                  # full | brief   (brief: two pages with the summary, trend,
+                                 # time of day and categories; the --brief option sets it too)
 
-[report.sections]                # turn parts of the report on or off
+[report.sections]                # turn parts of the full report on or off
 summary = true
 charts = true
 analysis = true
