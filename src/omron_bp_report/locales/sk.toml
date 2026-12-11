@@ -87,6 +87,8 @@ event = "Udalosť"
 
 [pdf]
 events = "Udalosti"
+event_row = "Udalosť {number}: {description}"
+events_in_details = "Očíslované bodkované čiary označujú udalosti, v podrobných meraniach sú uvedené s rovnakým číslom."
 page = "Strana {page}/{total}"
 footer = "Vytvorené {date} · {url} {version} · Tento report nie je lekárska diagnóza"
 patient = "Pacient"

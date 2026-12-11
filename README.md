@@ -23,12 +23,12 @@ export has the same columns. Only blood pressure and pulse are reported.
    the share within the personal target range, a statistics table (mean, SD, min, max, also
    for pulse pressure and mean arterial pressure) and the classification table with counts.
 2. **Charts**: every reading over time with daily means, the home threshold and the personal
-   target band (pulse in a separate panel), the [events](#events) from the config, and the
-   number of readings per category.
+   target band (pulse in a separate panel), the numbered [events](#events) from the config,
+   and the number of readings per category.
 3. **Analysis**: min/mean/max by time of day (night, morning, afternoon, evening) and by
    day of the week, and a table of daily averages.
 4. **Detailed readings**: every reading with its category, detections (AFib, irregular
-   heartbeat, body movement), TruRead marks and notes.
+   heartbeat, body movement), TruRead marks and notes, and the events as highlighted rows.
 
 A **brief version** (`--brief`) has exactly two A4 pages, for a physician who needs the
 averages rather than every reading: the summary page, and a page with the trend chart,
@@ -157,10 +157,13 @@ date = 2026-01-20
 description = "Flu with fever for three days"
 ```
 
-Events within the report period are numbered by date, marked with a dotted line in the
-trend chart (at the start of their day) and listed under it with the same numbers. Events
-outside the period are left out, so one config can keep the whole history. A single-day
-report lists the events but draws no lines. In the brief version a long list of events
+Events within the report period are numbered by date and marked with a dotted line in the
+trend chart (at the start of their day). In the full report they are also highlighted rows
+of the detailed readings, with the same numbers, before the first reading of their day, so
+the readings around a change are easy to see. Without the detailed readings section, and in
+the brief version, they are listed under the trend chart instead. Events outside the period
+are left out, so one config can keep the whole history. A single-day report shows the events
+but draws no lines. In the brief version a long list of events
 makes the trend chart lower and, if needed, leaves out the category chart (page 1 has the
 same numbers), so the report stays at two pages. About a dozen events with one-line
 descriptions fit; a longer list continues on a third page.

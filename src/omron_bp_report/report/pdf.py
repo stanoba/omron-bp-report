@@ -9,7 +9,7 @@ Text uses DejaVu Sans, which ships with matplotlib and covers Slovak diacritics.
 from __future__ import annotations
 
 import struct
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
@@ -38,6 +38,8 @@ ROW_LIGHT = "#F2F2F2"  # table rows alternate light and dark grey
 ROW_DARK = "#D9D9D9"
 AFIB = "#DC3C3D"
 AFIB_INK = "#B42318"  # darker red for AFib text, readable on both row greys
+EVENT_FILL = "#D3E5FA"  # event rows in the detailed readings: light blue, bold dark blue text
+EVENT_INK = "#0B3F7F"
 
 # Brief overview: a lower trend chart, so the page also fits the time-of-day table and the
 # category chart. Events take room: the chart first gets a bit lower (down to
@@ -531,7 +533,12 @@ def _charts(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
     height = pdf.png(charts.trend_chart(ctx.analysis, tr, events=ctx.events), pdf.epw)
     pdf.set_y(pdf.get_y() + height + 2)
     pdf.paragraph(tr.t("pdf.trend_note"))
-    _event_list(pdf, ctx, tr)
+    if ctx.events and ctx.sections.get("details", True):
+        # The events are rows of the detailed readings table.
+        pdf.ln(1)
+        pdf.paragraph(tr.t("pdf.events_in_details"))
+    else:
+        _event_list(pdf, ctx, tr)
     pdf.ln(5)
     category_png = charts.category_chart(ctx.analysis, tr)
     pdf.chart_heading(
@@ -715,6 +722,30 @@ def _overview_overflow(ctx: ReportContext, tr: Translator, category_png: bytes |
     return max(0.0, probe.get_y() - probe.t_margin - available)
 
 
+@dataclass(frozen=True, slots=True)
+class _EventRow:
+    number: int  # the label of the event in the trend chart
+    event: Event
+
+
+def _with_events(
+    readings: Iterable[tuple[Reading, Category]], events: Sequence[Event]
+) -> list[tuple[Reading, Category] | _EventRow]:
+    """Readings in order, each event placed before the first reading of its day.
+
+    The trend chart marks an event at the start of its day, so the table does the same.
+    Events after the last reading come last.
+    """
+    pending = [_EventRow(number, event) for number, event in enumerate(events, start=1)]
+    items: list[tuple[Reading, Category] | _EventRow] = []
+    for reading, category in readings:
+        while pending and pending[0].event.day <= reading.day:
+            items.append(pending.pop(0))
+        items.append((reading, category))
+    items.extend(pending)
+    return items
+
+
 def _details(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
     analysis = ctx.analysis
     pdf.add_page()
@@ -740,8 +771,18 @@ def _details(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
                 tr.t("pdf.notes"),
             ]
         )
-        rows = zip(analysis.readings, analysis.reading_categories, strict=True)
-        for index, (reading, category) in enumerate(rows):
+        event_style = FontFace(family=FONT, emphasis="B", color=EVENT_INK, fill_color=EVENT_FILL)
+        readings = zip(analysis.readings, analysis.reading_categories, strict=True)
+        index = -1  # reading rows alternate light and dark grey; event rows are blue
+        for item in _with_events(readings, ctx.events):
+            if isinstance(item, _EventRow):
+                row = table.row(style=event_style)
+                row.cell(tr.date(item.event.day))
+                text = tr.t("pdf.event_row", number=item.number, description=item.event.description)
+                row.cell(text, colspan=7)
+                continue
+            reading, category = item
+            index += 1
             row = table.row(style=_stripe(index))
             row.cell(tr.date(reading.timestamp))
             row.cell(tr.time(reading.timestamp))

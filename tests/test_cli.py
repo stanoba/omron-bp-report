@@ -142,6 +142,15 @@ def test_full_report_with_events(sample_csv, tmp_path):
     assert (tmp_path / "full.pdf").is_file()
 
 
+def test_full_report_without_details_lists_the_events(sample_csv, tmp_path):
+    """The events are rows of the detailed readings; without them, a list under the chart."""
+    config = _events_config(tmp_path / "events.toml", ["2026-03-02", "2026-03-09"])
+    with config.open("a", encoding="utf-8") as file:
+        file.write("\n[report.sections]\ndetails = false\n")
+    assert main([str(sample_csv), "-c", str(config), "-o", "no_details.pdf"]) == 0
+    assert (tmp_path / "no_details.pdf").is_file()
+
+
 def test_single_day_report_with_event(write_csv, tmp_path):
     from tests.conftest import SMALL_ROWS
 

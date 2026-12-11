@@ -87,6 +87,8 @@ event = "Event"
 
 [pdf]
 events = "Events"
+event_row = "Event {number}: {description}"
+events_in_details = "The numbered dotted lines mark events; the detailed readings list them with the same numbers."
 page = "Page {page}/{total}"
 footer = "Generated {date} · {url} {version} · This report is not a medical diagnosis"
 patient = "Patient"
