@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date, datetime
+from datetime import time as clock_time
 from enum import StrEnum
 
 
@@ -80,13 +81,25 @@ class Patient:
 class Event:
     """Something that may affect blood pressure, such as a medication change or an illness.
 
-    Events come from ``[[event]]`` entries in the config file.
+    Events come from ``[[event]]`` entries in the config file. Without a time, an event
+    belongs to the start of its day.
     """
 
     day: date
     description: str
+    time: clock_time | None = None
+
+    @property
+    def moment(self) -> datetime:
+        """When the event happened: its time, or else the start of its day."""
+        return datetime.combine(self.day, self.time or clock_time.min)
+
+    @property
+    def sort_key(self) -> tuple[datetime, bool]:
+        """Chronological; an event without a time comes before one at 00:00."""
+        return self.moment, self.time is not None
 
 
 def events_between(events: Iterable[Event], start: date, end: date) -> list[Event]:
-    """Events from ``start`` to ``end`` (both inclusive), sorted by date."""
-    return sorted((e for e in events if start <= e.day <= end), key=lambda e: e.day)
+    """Events from ``start`` to ``end`` (both inclusive), sorted by date and time."""
+    return sorted((e for e in events if start <= e.day <= end), key=lambda e: e.sort_key)

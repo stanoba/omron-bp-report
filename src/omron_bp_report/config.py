@@ -10,7 +10,7 @@ import re
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, time
 from pathlib import Path
 from typing import Any
 
@@ -193,14 +193,28 @@ def _parse_events(root: _Table) -> tuple[Event, ...]:
         day = table.date("date")
         if day is None:
             raise AppError("config_missing_key", key=table.key("date"))
-        if isinstance(day, datetime):
+        at = _event_time(table.raw("time"), table.key("time"))
+        if isinstance(day, datetime):  # a TOML date-time: its time unless `time` is given
+            at = at or day.time().replace(second=0, microsecond=0)
             day = day.date()
         description = (table.str("description") or "").strip()
         if not description:
             raise AppError("config_missing_key", key=table.key("description"))
-        events.append(Event(day, description))
+        events.append(Event(day, description, at))
         table.finish()
-    return tuple(sorted(events, key=lambda e: e.day))
+    return tuple(sorted(events, key=lambda e: e.sort_key))
+
+
+def _event_time(value: Any, key: str) -> time | None:
+    """An optional event time: "HH:MM" or a TOML local time (07:30:00)."""
+    if value is None:
+        return None
+    if isinstance(value, time):
+        return value.replace(second=0, microsecond=0)
+    minutes = _parse_clock(value, key)
+    if minutes == 24 * 60:  # "24:00" ends a time-of-day period, but no event happens then
+        raise AppError("config_invalid_type", key=key, expected="time")
+    return time(minutes // 60, minutes % 60)
 
 
 def _parse_custom_scheme(root: _Table) -> tuple[Category, ...] | None:

@@ -512,11 +512,12 @@ def _event_list(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
     pdf.ln(3)
     pdf.subheading(tr.t("pdf.events"))
     pdf.set_font(FONT, "", 8)
+    timed = any(event.time for event in ctx.events)  # a time column only when needed
     with pdf.table(
-        col_widths=(8, 24, 148),
+        col_widths=(8, 24, 14, 134) if timed else (8, 24, 148),
         first_row_as_headings=False,
         borders_layout="NONE",
-        text_align=("CENTER", "LEFT", "LEFT"),
+        text_align=("CENTER", "LEFT", "LEFT", "LEFT") if timed else ("CENTER", "LEFT", "LEFT"),
         line_height=4.4,
         padding=(0.7, 2),
     ) as table:
@@ -524,6 +525,8 @@ def _event_list(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
             row = table.row(style=_stripe(number - 1))
             row.cell(str(number), style=FontFace(family=FONT, emphasis="B"))
             row.cell(tr.date(event.day))
+            if timed:
+                row.cell(tr.time(event.time) if event.time else "")
             row.cell(event.description)
 
 
@@ -731,15 +734,16 @@ class _EventRow:
 def _with_events(
     readings: Iterable[tuple[Reading, Category]], events: Sequence[Event]
 ) -> list[tuple[Reading, Category] | _EventRow]:
-    """Readings in order, each event placed before the first reading of its day.
+    """Readings in order, each event placed before the first reading at or after it.
 
-    The trend chart marks an event at the start of its day, so the table does the same.
-    Events after the last reading come last.
+    An event with a time goes between the readings around that time, one without a time
+    before the first reading of its day, the same as in the trend chart. Events after the
+    last reading come last.
     """
     pending = [_EventRow(number, event) for number, event in enumerate(events, start=1)]
     items: list[tuple[Reading, Category] | _EventRow] = []
     for reading, category in readings:
-        while pending and pending[0].event.day <= reading.day:
+        while pending and pending[0].event.moment <= reading.timestamp:
             items.append(pending.pop(0))
         items.append((reading, category))
     items.extend(pending)
@@ -771,15 +775,19 @@ def _details(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
                 tr.t("pdf.notes"),
             ]
         )
-        event_style = FontFace(family=FONT, emphasis="B", color=EVENT_INK, fill_color=EVENT_FILL)
+        # Date and time in the regular weight like the readings (bold "14:30" does not fit).
+        event_style = FontFace(family=FONT, color=EVENT_INK, fill_color=EVENT_FILL)
+        event_text_style = FontFace(family=FONT, emphasis="B")
         readings = zip(analysis.readings, analysis.reading_categories, strict=True)
         index = -1  # reading rows alternate light and dark grey; event rows are blue
         for item in _with_events(readings, ctx.events):
             if isinstance(item, _EventRow):
+                event = item.event
                 row = table.row(style=event_style)
-                row.cell(tr.date(item.event.day))
-                text = tr.t("pdf.event_row", number=item.number, description=item.event.description)
-                row.cell(text, colspan=7)
+                row.cell(tr.date(event.day))
+                row.cell(tr.time(event.time) if event.time else "")
+                text = tr.t("pdf.event_row", number=item.number, description=event.description)
+                row.cell(text, colspan=6, align="LEFT", style=event_text_style)
                 continue
             reading, category = item
             index += 1

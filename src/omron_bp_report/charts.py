@@ -11,7 +11,7 @@ from __future__ import annotations
 import io
 import math
 from collections.abc import Sequence
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 
 import matplotlib
 from matplotlib import dates as mdates
@@ -80,9 +80,10 @@ def trend_chart(
     """Every reading (sys filled, dia hollow), daily means, home threshold, target band.
 
     Pulse is drawn in a separate panel below on the same time axis (never a second y-axis).
-    ``events`` are marked with a dotted line at the start of their day, numbered from 1 in
-    the given order (the PDF lists them with the same numbers). A single-day chart has a
-    time-of-day axis, so it shows no event lines.
+    ``events`` are marked with a dotted line at their time, or at the start of their day
+    when they have none, numbered from 1 in the given order (the PDF lists them with the
+    same numbers). A single-day chart has a time-of-day axis, so it shows only the events
+    with a time within its hours.
     """
     readings = analysis.readings
     target = analysis.target
@@ -171,32 +172,50 @@ def trend_chart(
         zorder=3,
     )
 
-    # Events: one dotted line per day, labelled with the numbers of that day's events.
-    numbers_by_day: dict[date, list[int]] = {}
+    # The x range: a single day gets a time-of-day axis, several days whole days.
+    if day_count == 1:
+        x_start = readings[0].timestamp.replace(minute=0, second=0) - timedelta(hours=1)
+        x_end = readings[-1].timestamp.replace(minute=0, second=0) + timedelta(hours=2)
+    else:
+        x_start, x_end = first_day, last_day + timedelta(days=1)
+
+    # Events: a dotted line at their time (or the start of their day). Events at the same
+    # moment share a line; the labels of lines close together are merged into one.
+    numbers_at: dict[datetime, list[int]] = {}
     for number, event in enumerate(events, start=1):
-        numbers_by_day.setdefault(event.day, []).append(number)
-    marked_events = False
-    if day_count > 1:
-        for day, numbers in numbers_by_day.items():
-            x = datetime.combine(day, datetime.min.time())
-            if not first_day <= x <= last_day:
-                continue
-            for axis in (ax, ax_pulse):
-                axis.axvline(x, color=EVENT, lw=0.9, ls=(0, (1, 1.5)), zorder=2)
-            ax.text(
-                x,
-                0.985,
-                ",".join(str(n) for n in numbers),
-                transform=ax.get_xaxis_transform(),
-                ha="left" if x == first_day else "center",  # keep clear of the y-axis labels
-                va="top",
-                fontsize=6.5,
-                fontweight="bold",
-                color=INK,
-                bbox={"boxstyle": "round,pad=0.25", "fc": SURFACE, "ec": EVENT, "lw": 0.6},
-                zorder=5,
-            )
-            marked_events = True
+        if x_start <= event.moment <= x_end:
+            numbers_at.setdefault(event.moment, []).append(number)
+    span = x_end - x_start
+    labels: list[tuple[datetime, list[int]]] = []
+    for x, numbers in sorted(numbers_at.items()):
+        for axis in (ax, ax_pulse):
+            axis.axvline(x, color=EVENT, lw=0.9, ls=(0, (1, 1.5)), zorder=2)
+        if labels and x - labels[-1][0] < span * 0.04:
+            labels[-1][1].extend(numbers)
+        else:
+            labels.append((x, list(numbers)))
+    for x, numbers in labels:
+        # Keep the labels at the edges clear of the y-axis labels and inside the chart.
+        if x - x_start < span * 0.02:
+            align = "left"
+        elif x_end - x < span * 0.02:
+            align = "right"
+        else:
+            align = "center"
+        ax.text(
+            x,
+            0.985,
+            ",".join(str(n) for n in numbers),
+            transform=ax.get_xaxis_transform(),
+            ha=align,
+            va="top",
+            fontsize=6.5,
+            fontweight="bold",
+            color=INK,
+            bbox={"boxstyle": "round,pad=0.25", "fc": SURFACE, "ec": EVENT, "lw": 0.6},
+            zorder=5,
+        )
+    marked_events = bool(numbers_at)
 
     # Axes.
     low = min(
@@ -221,10 +240,8 @@ def trend_chart(
 
     if day_count == 1:
         # A single day: a time-of-day axis, the date goes to the axis label.
-        start = readings[0].timestamp.replace(minute=0, second=0) - timedelta(hours=1)
-        end = readings[-1].timestamp.replace(minute=0, second=0) + timedelta(hours=2)
-        hours = max(1, math.ceil((end - start).total_seconds() / 3600 / 8))
-        ax_pulse.set_xlim(start, end)
+        hours = max(1, math.ceil(span.total_seconds() / 3600 / 8))
+        ax_pulse.set_xlim(x_start, x_end)
         ax_pulse.xaxis.set_major_locator(mdates.HourLocator(interval=hours))
         ax_pulse.xaxis.set_major_formatter(mdates.DateFormatter("%H:%M"))
         ax_pulse.set_xlabel(tr.date(first_day))
@@ -232,7 +249,7 @@ def trend_chart(
             axis.grid(axis="x", which="major", color=GRID, linewidth=0.6)
     else:
         # Several days: date labels at noon, a gridline at every midnight.
-        ax_pulse.set_xlim(first_day, last_day + timedelta(days=1))
+        ax_pulse.set_xlim(x_start, x_end)
         step = max(1, math.ceil(day_count / 12))
         noon_ticks = [first_day + timedelta(days=i, hours=12) for i in range(0, day_count, step)]
         ax_pulse.xaxis.set_major_locator(FixedLocator(mdates.date2num(noon_ticks)))

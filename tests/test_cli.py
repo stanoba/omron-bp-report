@@ -171,6 +171,27 @@ def test_full_report_with_events(sample_csv, tmp_path):
     assert (tmp_path / "full.pdf").is_file()
 
 
+@pytest.mark.parametrize("layout", ["full", "brief"])
+def test_reports_with_event_times(sample_csv, write_csv, tmp_path, layout):
+    from tests.conftest import SMALL_ROWS
+
+    config = tmp_path / "events.toml"
+    config.write_text(
+        f'[report]\nlayout = "{layout}"\n'
+        '[[event]]\ndate = 2026-03-05\ntime = "14:30"\ndescription = "Ramipril changed"\n'
+        '[[event]]\ndate = 2026-03-05\ntime = "15:00"\ndescription = "Close to the one before"\n'
+        '[[event]]\ndate = 2026-03-15\ntime = "23:59"\ndescription = "Last minute"\n'
+        '[[event]]\ndate = 2026-01-16\ntime = "17:30"\ndescription = "Between readings"\n'
+        '[[event]]\ndate = 2026-01-16\ndescription = "Start of the single day"\n',
+        encoding="utf-8",
+    )
+    assert main([str(sample_csv), "-c", str(config), "-o", "several_days.pdf"]) == 0
+    assert (tmp_path / "several_days.pdf").is_file()
+    single_day = write_csv(SMALL_ROWS)
+    assert main([str(single_day), "-c", str(config), "-o", "single_day.pdf"]) == 0
+    assert (tmp_path / "single_day.pdf").is_file()
+
+
 def test_full_report_without_details_lists_the_events(sample_csv, tmp_path):
     """The events are rows of the detailed readings; without them, a list under the chart."""
     config = _events_config(tmp_path / "events.toml", ["2026-03-02", "2026-03-09"])

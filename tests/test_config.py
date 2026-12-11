@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import tomllib
-from datetime import date, datetime
+from datetime import date, datetime, time
 from pathlib import Path
 
 import pytest
@@ -138,9 +138,44 @@ def test_events_are_parsed_and_sorted():
     assert issues == []
     assert config.events == (
         Event(date(2026, 1, 12), "Ramipril 10 mg"),
-        Event(date(2026, 1, 15), "Stress at work"),
+        Event(date(2026, 1, 15), "Stress at work", time(8, 0)),
         Event(date(2026, 1, 20), "Flu"),
     )
+
+
+def test_event_times():
+    day = date(2026, 1, 15)
+    config, issues = parse_config(
+        {
+            "event": [
+                {"date": day, "time": "14:30", "description": "afternoon"},
+                {"date": day, "time": time(7, 5, 40), "description": "TOML time"},
+                {"date": datetime(2026, 1, 15, 9, 15, 30), "description": "TOML date-time"},
+                {"date": datetime(2026, 1, 15, 9, 0), "time": "21:00", "description": "both"},
+                {"date": day, "time": "00:00", "description": "midnight"},
+                {"date": day, "description": "no time"},
+            ]
+        }
+    )
+    assert issues == []
+    assert [(e.time, e.description) for e in config.events] == [
+        (None, "no time"),  # the start of the day, before an event at 00:00
+        (time(0, 0), "midnight"),
+        (time(7, 5), "TOML time"),
+        (time(9, 15), "TOML date-time"),
+        (time(14, 30), "afternoon"),
+        (time(21, 0), "both"),  # an explicit time wins over the time of a date-time
+    ]
+    assert config.events[0].moment == datetime(2026, 1, 15, 0, 0)
+    assert config.events[-1].moment == datetime(2026, 1, 15, 21, 0)
+
+
+@pytest.mark.parametrize("value", ["25:00", "24:00", "8.30", "", 830])
+def test_invalid_event_time(value):
+    with pytest.raises(AppError) as exc:
+        parse_config({"event": [{"date": date(2026, 1, 20), "time": value, "description": "x"}]})
+    assert exc.value.code == INVALID
+    assert exc.value.params["key"] == "event[0].time"
 
 
 @pytest.mark.parametrize(
@@ -175,7 +210,10 @@ def test_example_events_parse_when_uncommented():
     data = tomllib.loads("\n".join(line.removeprefix("# ") for line in block.splitlines()))
     config, issues = parse_config(data)
     assert issues == []
-    assert [e.day for e in config.events] == [date(2026, 1, 12), date(2026, 1, 20)]
+    assert [(e.day, e.time) for e in config.events] == [
+        (date(2026, 1, 12), time(8, 0)),
+        (date(2026, 1, 20), None),
+    ]
 
 
 def test_events_between():

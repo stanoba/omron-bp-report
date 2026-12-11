@@ -141,7 +141,7 @@ omron-bp-report data\export.csv --scheme esc2024 -o reports\november.pdf
 | `targets.systolic_min` … `diastolic_max` | – | override the target limits |
 | `time_of_day.periods` | 4 periods | list of `{ key, start, end, label }` |
 | `[[custom_scheme]]` | – | categories of the custom scheme |
-| `[[event]]` | – | events with `date` and `description`, see [Events](#events) |
+| `[[event]]` | – | events with `date`, optional `time` and `description`, see [Events](#events) |
 
 Unknown keys produce a warning; invalid values stop the program with a message that names
 the key.
@@ -154,6 +154,7 @@ an `[[event]]` in `config.toml`:
 ```toml
 [[event]]
 date = 2026-01-12
+time = "08:00"           # optional
 description = "Ramipril 5 mg changed to 10 mg"
 
 [[event]]
@@ -161,16 +162,18 @@ date = 2026-01-20
 description = "Flu with fever for three days"
 ```
 
-Events within the report period are numbered by date and marked with a dotted line in the
-trend chart (at the start of their day). In the full report they are also highlighted rows
-of the detailed readings, with the same numbers, before the first reading of their day, so
-the readings around a change are easy to see. Without the detailed readings section, and in
-the brief version, they are listed under the trend chart instead. Events outside the period
-are left out, so one config can keep the whole history. A single-day report shows the events
-but draws no lines. In the brief version a long list of events
-makes the trend chart lower and, if needed, leaves out the category chart (page 1 has the
-same numbers), so the report stays at two pages. About a dozen events with one-line
-descriptions fit; a longer list continues on a third page.
+Events within the report period are numbered by date and time and marked with a dotted line
+in the trend chart: at their time, or at the start of their day when they have no time. In
+the full report they are also highlighted rows of the detailed readings, with the same
+numbers: an event with a time goes between the readings around it (before a reading at the
+same minute), one without a time before the first reading of its day, so the readings around
+a change are easy to see. Without the detailed readings section, and in the brief version,
+they are listed under the trend chart instead. Events outside the period are left out, so
+one config can keep the whole history. A single-day report draws lines only for events with
+a time. In the brief version a long list of events makes the trend chart lower and, if
+needed, leaves out the category chart (page 1 has the same numbers), so the report stays at
+two pages. About a dozen events with one-line descriptions fit; a longer list continues on a
+third page.
 
 ## Classification and targets
 

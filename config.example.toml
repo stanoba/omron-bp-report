@@ -53,11 +53,14 @@ periods = [
 ]
 
 # Events that may affect blood pressure: a medication change, an illness, a stressful
-# period, ... Events within the report period are numbered, marked in the trend chart
-# (from the day they happened) and listed below it. Add one [[event]] block per event.
+# period, ... Events within the report period are numbered and marked in the trend chart;
+# the full report shows them among the detailed readings. The time is optional: with it,
+# an event goes between the readings around that time, without it, to the start of its
+# day. Add one [[event]] block per event.
 #
 # [[event]]
 # date = 2026-01-12
+# time = "08:00"
 # description = "Ramipril 5 mg changed to 10 mg"
 #
 # [[event]]
