@@ -85,7 +85,7 @@ n = "n={n}"
 
 [pdf]
 page = "Strana {page}/{total}"
-footer = "Vytvorené {date} · omron-bp-report {version} · Nie je to lekárska diagnóza"
+footer = "Vytvorené {date} · {url} {version} · Tento report nie je lekárska diagnóza"
 patient = "Pacient"
 period = "Obdobie"
 created = "Vytvorené"

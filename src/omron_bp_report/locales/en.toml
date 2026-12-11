@@ -85,7 +85,7 @@ n = "n={n}"
 
 [pdf]
 page = "Page {page}/{total}"
-footer = "Generated {date} · omron-bp-report {version} · Not a medical diagnosis"
+footer = "Generated {date} · {url} {version} · This report is not a medical diagnosis"
 patient = "Patient"
 period = "Period"
 created = "Created"

@@ -17,7 +17,7 @@ import matplotlib
 from fpdf import FPDF, FontFace
 from fpdf.enums import XPos, YPos
 
-from omron_bp_report import __version__, charts
+from omron_bp_report import __url__, __version__, charts
 from omron_bp_report.analysis import Analysis, GroupStats, Stat
 from omron_bp_report.classification import Category
 from omron_bp_report.i18n import Translator
@@ -102,10 +102,14 @@ class _ReportPDF(FPDF):
         self.set_y(-11)
         self.set_font(FONT, "", 7)
         self.set_text_color(*_rgb(INK_SECONDARY))
-        self.cell(self.epw * 0.82, 4, self.footer_text, align="L")
-        self.cell(
-            self.epw * 0.18, 4, self.tr.t("pdf.page", page=self.page_no(), total="{nb}"), align="R"
-        )
+        # The project URL inside the footer text is a clickable link.
+        head, url, tail = self.footer_text.partition(__url__)
+        self.write(4, head)
+        if url:
+            self.write(4, url, link=url)
+        self.write(4, tail)
+        self.set_x(self.l_margin)
+        self.cell(0, 4, self.tr.t("pdf.page", page=self.page_no(), total="{nb}"), align="R")
         self.set_text_color(*_rgb(INK))
 
     # ----------------------------------------------------------------- building blocks
@@ -664,7 +668,7 @@ def render_pdf(ctx: ReportContext, tr: Translator, path: Path) -> Path:
     """Render the report to ``path`` and return it."""
     period = f"{tr.date(ctx.period_start)} – {tr.date(ctx.period_end)}"
     header = " · ".join(part for part in (tr.t("report.title"), ctx.patient.name, period) if part)
-    footer = tr.t("pdf.footer", date=tr.datetime(ctx.generated), version=__version__)
+    footer = tr.t("pdf.footer", date=tr.datetime(ctx.generated), url=__url__, version=__version__)
     pdf = _ReportPDF(tr, header, footer)
     pdf.set_title(f"{tr.t('report.title')} – {period}")
     pdf.set_creator(f"omron-bp-report {__version__}")
