@@ -8,7 +8,7 @@ import pytest
 
 from omron_bp_report.config import load_config, parse_config
 from omron_bp_report.errors import AppError
-from omron_bp_report.models import Event, events_between
+from omron_bp_report.models import Event, Limits, events_between
 
 EXAMPLE = Path(__file__).parents[1] / "config.example.toml"
 
@@ -220,3 +220,26 @@ def test_events_between():
     events = [Event(date(2026, 3, d), f"day {d}") for d in (20, 1, 2, 15, 16)]
     selected = events_between(events, date(2026, 3, 2), date(2026, 3, 15))
     assert [e.day.day for e in selected] == [2, 15]
+
+
+def test_limits_default_and_custom():
+    config, _ = parse_config({})
+    assert config.limits == Limits(low_systolic=90, low_diastolic=60, pulse_min=60, pulse_max=100)
+    config, issues = parse_config({"thresholds": {"pulse_min": 50, "low_systolic": 100}})
+    assert issues == []
+    assert config.limits == Limits(low_systolic=100, low_diastolic=60, pulse_min=50, pulse_max=100)
+
+
+@pytest.mark.parametrize(
+    ("thresholds", "code", "key"),
+    [
+        ({"pulse_min": 100, "pulse_max": 100}, "config_not_lower", "thresholds.pulse_min"),
+        ({"pulse_max": 55}, "config_not_lower", "thresholds.pulse_min"),
+        ({"low_diastolic": "60"}, INVALID, "thresholds.low_diastolic"),
+    ],
+)
+def test_invalid_limits(thresholds, code, key):
+    with pytest.raises(AppError) as exc:
+        parse_config({"thresholds": thresholds})
+    assert exc.value.code == code
+    assert exc.value.params["key"] == key

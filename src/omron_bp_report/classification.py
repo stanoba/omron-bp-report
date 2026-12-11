@@ -70,6 +70,22 @@ class RangeText:
 class Scheme:
     key: str
     categories: tuple[Category, ...]
+    normal_categories: int = 1  # how many of the first categories are normal pressure
+
+    @property
+    def first_raised(self) -> Category | None:
+        """The first category above normal pressure (None if the scheme has none)."""
+        if len(self.categories) > self.normal_categories:
+            return self.categories[self.normal_categories]
+        return None
+
+    @property
+    def raised_from(self) -> tuple[int | None, int | None]:
+        """The lowest systolic and diastolic values that on their own are above normal."""
+        raised = self.categories[self.normal_categories :]
+        systolic = [c.sys_from for c in raised if c.sys_from]
+        diastolic = [c.dia_from for c in raised if c.dia_from]
+        return min(systolic, default=None), min(diastolic, default=None)
 
     def classify(self, systolic: int, diastolic: int) -> Category:
         result = self.categories[0]
@@ -122,6 +138,7 @@ ESH_2023 = Scheme(
         Category("grade3", "#8B1010", 180, 110),
         Category("isolated_systolic", "#5A0A0A", 140, None, dia_below=90),
     ),
+    normal_categories=2,  # optimal and normal; high normal is above normal pressure
 )
 
 ESC_2024 = Scheme(

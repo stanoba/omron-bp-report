@@ -61,6 +61,17 @@ class Reading:
         return self.possible_afib or self.irregular_heartbeat or self.body_movement
 
 
+@dataclass(frozen=True, slots=True)
+class Limits:
+    """Below these blood pressure values, or with a pulse outside pulse_min..pulse_max, a
+    value is shown in bold in the report tables (from ``[thresholds]`` in the config)."""
+
+    low_systolic: int = 90
+    low_diastolic: int = 60
+    pulse_min: int = 60
+    pulse_max: int = 100
+
+
 @dataclass(slots=True)
 class Patient:
     """Patient details shown in the report header (from the config file)."""

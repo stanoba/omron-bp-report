@@ -9,20 +9,21 @@ Text uses DejaVu Sans, which ships with matplotlib and covers Slovak diacritics.
 from __future__ import annotations
 
 import struct
-from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from pathlib import Path
 
 import matplotlib
 from fpdf import FPDF, FontFace
-from fpdf.enums import XPos, YPos
+from fpdf.enums import CellBordersLayout, XPos, YPos
+from fpdf.table import Cell, Row, Table
 
 from omron_bp_report import __url__, __version__, charts
-from omron_bp_report.analysis import Analysis, GroupStats, Stat
+from omron_bp_report.analysis import Analysis, GroupStats, Stat, round_half_up
 from omron_bp_report.classification import Category
 from omron_bp_report.i18n import Translator
-from omron_bp_report.models import Event, MeasurementKind, Patient, Reading
+from omron_bp_report.models import Event, Limits, MeasurementKind, Patient, Reading
 
 FONT = "DejaVu"
 FONT_DIR = Path(matplotlib.get_data_path()) / "fonts" / "ttf"
@@ -40,6 +41,11 @@ AFIB = "#DC3C3D"
 AFIB_INK = "#B42318"  # darker red for AFib text, readable on both row greys
 EVENT_FILL = "#D3E5FA"  # event rows in the detailed readings: light blue, bold dark blue text
 EVENT_INK = "#0B3F7F"
+ANALYSIS_CHART_HEIGHT_IN = 2.5  # the time-of-day and weekday charts on the analysis page
+ANALYSIS_CHART_MIN_IN = 1.6  # lowest, to keep the daily averages on the same page
+DAY_RULE = "#595959"  # the thin line between days in the detailed readings
+DAY_RULE_MM = 0.25
+MARK_MM = 2.2  # the line in the category colour at the start of a table row
 
 # Brief overview: a lower trend chart, so the page also fits the time-of-day table and the
 # category chart. Events take room: the chart first gets a bit lower (down to
@@ -70,6 +76,7 @@ class ReportContext:
     )
     layout: str = "full"
     events: Sequence[Event] = ()  # events within the report period, sorted by date
+    limits: Limits = field(default_factory=Limits)  # with the scheme: which values are bold
     generated: datetime = field(default_factory=datetime.now)
 
 
@@ -116,10 +123,9 @@ class _ReportPDF(FPDF):
         self.set_text_color(*_rgb(INK_SECONDARY))
         self.set_xy(self.l_margin, 8)
         self.cell(self.epw, 4, self.header_text, align="L")
-        self.set_draw_color(*_rgb(RULE))
-        self.set_line_width(0.2)
-        self.line(self.l_margin, 13, self.l_margin + self.epw, 13)
-        self.reset_lines()
+        # In its own graphics state: a table breaking to a new page keeps its line style.
+        with self.local_context(draw_color=_rgb(RULE), line_width=0.2):
+            self.line(self.l_margin, 13, self.l_margin + self.epw, 13)
         self.set_xy(self.l_margin, self.t_margin)
         self.set_text_color(*_rgb(INK))
 
@@ -200,13 +206,119 @@ def _stripe(index: int, **style) -> FontFace:
     return FontFace(fill_color=ROW_LIGHT if index % 2 == 0 else ROW_DARK, **style)
 
 
+def _mark_widths(pdf: FPDF, widths: Sequence[float]) -> tuple[float, ...]:
+    """Column widths with a first column MARK_MM wide for the category mark.
+
+    Without a table width, fpdf2 shares the page width among the columns in proportion
+    to their widths; the others keep their proportions and lose MARK_MM between them.
+    """
+    total = sum(widths)
+    return (total * MARK_MM / (pdf.epw - MARK_MM), *widths)
+
+
+def _mark(row: Row, category: Category | None = None) -> None:
+    """The first cell of a row: a thin line in the category colour, or empty."""
+    style = FontFace(fill_color=category.color) if category else None
+    row.cell("", padding=(0, 0), style=style)
+
+
+BOLD = FontFace(emphasis="B")
+
+
+def _systolic_out(ctx: ReportContext, value: float) -> bool:
+    """Above normal (from the first raised category of the scheme) or below the low limit."""
+    raised, _ = ctx.analysis.scheme.raised_from
+    return (raised is not None and value >= raised) or value < ctx.limits.low_systolic
+
+
+def _diastolic_out(ctx: ReportContext, value: float) -> bool:
+    _, raised = ctx.analysis.scheme.raised_from
+    return (raised is not None and value >= raised) or value < ctx.limits.low_diastolic
+
+
+def _pulse_out(ctx: ReportContext, value: float | None) -> bool:
+    return value is not None and not ctx.limits.pulse_min <= value <= ctx.limits.pulse_max
+
+
+def _bold(outside: bool) -> FontFace | None:
+    return BOLD if outside else None
+
+
+def _value_styles(
+    ctx: ReportContext, systolic: int, diastolic: int, pulse: int | None
+) -> tuple[FontFace | None, FontFace | None, FontFace | None]:
+    """Bold for each value outside the usual range: blood pressure above normal (from the
+    first raised category of the scheme) or below the low limits, a pulse outside its range."""
+    return (
+        _bold(_systolic_out(ctx, systolic)),
+        _bold(_diastolic_out(ctx, diastolic)),
+        _bold(_pulse_out(ctx, pulse)),
+    )
+
+
+def _value_cells(
+    row: Row, ctx: ReportContext, systolic: int, diastolic: int, pulse: int | None
+) -> None:
+    """The systolic, diastolic and pulse cells of a row, each in bold when out of range."""
+    sys_style, dia_style, pulse_style = _value_styles(ctx, systolic, diastolic, pulse)
+    row.cell(str(systolic), style=sys_style)
+    row.cell(str(diastolic), style=dia_style)
+    row.cell(str(pulse) if pulse is not None else "—", style=pulse_style)
+
+
+def _bold_note_text(ctx: ReportContext, tr: Translator) -> str:
+    """What the bold values in the tables mean."""
+    scheme = ctx.analysis.scheme
+    raised = scheme.first_raised
+    raised_systolic, raised_diastolic = scheme.raised_from
+    limits = ctx.limits
+    params = {
+        "low_systolic": limits.low_systolic,
+        "low_diastolic": limits.low_diastolic,
+        "pulse_min": limits.pulse_min,
+        "pulse_max": limits.pulse_max,
+    }
+    if raised is None:
+        text = tr.t("pdf.note.bold_low", **params)
+    else:
+        text = tr.t(
+            "pdf.note.bold",
+            systolic=raised_systolic or "—",
+            diastolic=raised_diastolic or "—",
+            category=tr.category(scheme, raised),
+            scheme=tr.scheme_name(scheme),
+            **params,
+        )
+    return text
+
+
+def _bold_note(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
+    """The bold note under a heading, before the tables it explains."""
+    pdf.paragraph(_bold_note_text(ctx, tr))
+    pdf.ln(2)
+
+
+def _heading_row(table: Table, titles: Sequence[str]) -> None:
+    """The heading row of a table with a category mark column."""
+    row = table.row()
+    _mark(row)
+    for title in titles:
+        row.cell(title)
+
+
 # --------------------------------------------------------------------------- formatting helpers
 
 
-def _mean_range(tr: Translator, stat: Stat | None) -> str:
+def _mean_range(
+    tr: Translator, stat: Stat | None, out: Callable[[float], bool] | None = None
+) -> str:
+    """``mean (min–max)``; the mean as markdown bold when ``out`` says it is out of range."""
     if stat is None:
         return "—"
-    return f"{stat.mean_rounded} ({tr.number(stat.min)}–{tr.number(stat.max)})"
+    mean = str(stat.mean_rounded)
+    if out is not None and out(stat.mean_rounded):
+        mean = f"**{mean}**"
+    return f"{mean} ({tr.number(stat.min)}–{tr.number(stat.max)})"
 
 
 def _detections(tr: Translator, reading: Reading) -> str:
@@ -260,7 +372,7 @@ def _summary(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
         if ctx.age is not None:
             birth += f" ({tr.t('pdf.age_years', age=ctx.age)})"
     rows = [
-        (tr.t("pdf.patient"), patient.name or "—", tr.t("pdf.created"), tr.date(ctx.generated)),
+        (tr.t("pdf.patient"), patient.name or "—", tr.t("pdf.created"), tr.datetime(ctx.generated)),
         (
             tr.t("pdf.birth_date"),
             birth,
@@ -374,12 +486,13 @@ def _summary(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
     # Statistics
     pdf.heading(tr.t("pdf.statistics"))
     pdf.set_font(FONT, "", 8.5)
+    # With the rule for bold values (none for pulse pressure and mean arterial pressure).
     stats_rows = [
-        (tr.t("pdf.stat.systolic"), summary.systolic),
-        (tr.t("pdf.stat.diastolic"), summary.diastolic),
-        (tr.t("pdf.stat.pulse"), summary.pulse),
-        (tr.t("pdf.stat.pulse_pressure"), summary.pulse_pressure),
-        (tr.t("pdf.stat.mean_arterial"), summary.mean_arterial),
+        (tr.t("pdf.stat.systolic"), summary.systolic, _systolic_out),
+        (tr.t("pdf.stat.diastolic"), summary.diastolic, _diastolic_out),
+        (tr.t("pdf.stat.pulse"), summary.pulse, _pulse_out),
+        (tr.t("pdf.stat.pulse_pressure"), summary.pulse_pressure, None),
+        (tr.t("pdf.stat.mean_arterial"), summary.mean_arterial, None),
     ]
     with pdf.table(
         col_widths=(60, 20, 20, 20, 20),
@@ -398,20 +511,21 @@ def _summary(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
                 tr.t("pdf.stat.max"),
             ]
         )
-        for index, (label, stat) in enumerate(stats_rows):
+        for index, (label, stat, out) in enumerate(stats_rows):
             if stat is None:
                 table.row([label, "—", "—", "—", "—"], style=_stripe(index))
                 continue
-            table.row(
-                style=_stripe(index),
-                cells=[
-                    label,
-                    tr.number(stat.mean, 1),
-                    tr.number(stat.sd, 1) if stat.sd else "—",
-                    tr.number(stat.min),
-                    tr.number(stat.max),
-                ],
-            )
+
+            def style(value: float, out=out) -> FontFace | None:
+                return _bold(out is not None and out(ctx, value))
+
+            mean = round_half_up(stat.mean, 1)  # bold as shown, with one decimal
+            row = table.row(style=_stripe(index))
+            row.cell(label)
+            row.cell(tr.number(mean, 1), style=style(mean))
+            row.cell(tr.number(stat.sd, 1) if stat.sd else "—")
+            row.cell(tr.number(stat.min), style=style(stat.min))
+            row.cell(tr.number(stat.max), style=style(stat.max))
     pdf.ln(4)
 
     # Classification
@@ -438,6 +552,7 @@ def _summary(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
         for index, (category, count) in enumerate(analysis.categories):
             text = scheme.range_text(category)
             row = table.row(style=_stripe(index))
+            # The whole cell in the category colour: this table is also the colour key.
             row.cell(
                 tr.category(scheme, category),
                 style=FontFace(
@@ -470,6 +585,8 @@ def _summary(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
     )
     pdf.ln(1)
     pdf.paragraph(_target_note(tr, ctx))
+    pdf.ln(1)
+    pdf.paragraph(_bold_note_text(ctx, tr))
     pdf.ln(1)
     pdf.paragraph(tr.t(f"pdf.note.truread_{ctx.truread_mode}"))
     pdf.ln(1)
@@ -552,10 +669,16 @@ def _charts(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
 
 
 def _group_table(
-    pdf: _ReportPDF, tr: Translator, first_column: str, rows: Sequence[tuple[list[str], GroupStats]]
+    pdf: _ReportPDF,
+    ctx: ReportContext,
+    tr: Translator,
+    first_column: str,
+    rows: Sequence[tuple[list[str], GroupStats]],
 ) -> None:
+    """Mean (min–max) per group; a mean outside the usual range is in bold."""
     pdf.set_font(FONT, "", 8)
     with pdf.table(
+        markdown=True,  # **bold** means
         col_widths=(30, 22, 10, 39, 39, 40),
         headings_style=pdf.table_heading_style(),
         borders_layout="NONE",
@@ -579,16 +702,18 @@ def _group_table(
                 cells=[
                     *labels,
                     str(stats.count),
-                    _mean_range(tr, stats.systolic),
-                    _mean_range(tr, stats.diastolic),
-                    _mean_range(tr, stats.pulse),
+                    _mean_range(tr, stats.systolic, lambda v: _systolic_out(ctx, v)),
+                    _mean_range(tr, stats.diastolic, lambda v: _diastolic_out(ctx, v)),
+                    _mean_range(tr, stats.pulse, lambda v: _pulse_out(ctx, v)),
                 ],
             )
 
 
-def _period_table(pdf: _ReportPDF, analysis: Analysis, tr: Translator) -> None:
+def _period_table(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
+    analysis = ctx.analysis
     _group_table(
         pdf,
+        ctx,
         tr,
         tr.t("pdf.period_column"),
         [([tr.period(p), p.span], stats) for p, stats in analysis.periods],
@@ -596,15 +721,51 @@ def _period_table(pdf: _ReportPDF, analysis: Analysis, tr: Translator) -> None:
 
 
 def _analysis(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
-    analysis = ctx.analysis
+    """Time of day, weekdays and daily averages.
+
+    When the daily averages would leave only a few rows on the next page, the two charts
+    get lower (down to ANALYSIS_CHART_MIN_IN) so that the whole section fits on one page.
+    A longer table is left to continue on the next page.
+    """
+    chart_in = ANALYSIS_CHART_HEIGHT_IN
+    overflow = _analysis_overflow(ctx, tr, chart_in)
+    if overflow > 0:
+        # The charts are placed at half the content width: their height in mm is in
+        # proportion to the figure height (0.5 mm to spare for rounding).
+        shrink_in = (overflow + 0.5) * charts.HALF_WIDTH_IN / _half_width(pdf)
+        if chart_in - shrink_in >= ANALYSIS_CHART_MIN_IN:
+            chart_in -= shrink_in
     pdf.add_page()
+    _analysis_content(pdf, ctx, tr, chart_in)
+
+
+def _half_width(pdf: FPDF) -> float:
+    """Width of one of two charts side by side, with a 4 mm gap."""
+    return (pdf.epw - 4) / 2
+
+
+def _analysis_overflow(ctx: ReportContext, tr: Translator, chart_in: float) -> float:
+    """How many mm of the analysis section do not fit on one A4 page (0 if it fits).
+
+    The section is laid out on a very tall probe page, so nothing breaks to a new page.
+    """
+    probe = _ReportPDF(tr, "", "", page_format=(210, 3 * A4_HEIGHT_MM))
+    probe.add_page()
+    _analysis_content(probe, ctx, tr, chart_in)
+    available = A4_HEIGHT_MM - probe.t_margin - probe.b_margin
+    return max(0.0, probe.get_y() - probe.t_margin - available)
+
+
+def _analysis_content(pdf: _ReportPDF, ctx: ReportContext, tr: Translator, chart_in: float) -> None:
+    analysis = ctx.analysis
     pdf.heading(tr.t("pdf.time_of_day"))
-    _period_table(pdf, analysis, tr)
+    _bold_note(pdf, ctx, tr)  # for all tables of this page
+    _period_table(pdf, ctx, tr)
     pdf.ln(6)
 
-    half = (pdf.epw - 4) / 2
-    period_png = charts.period_chart(analysis, tr)
-    weekday_png = charts.weekday_chart(analysis, tr)
+    half = _half_width(pdf)
+    period_png = charts.period_chart(analysis, tr, chart_in)
+    weekday_png = charts.weekday_chart(analysis, tr, chart_in)
     height = max(half * _png_size(png)[1] / _png_size(png)[0] for png in (period_png, weekday_png))
     pdf.ensure_space(height + 8)
     pdf.set_font(FONT, "B", 9)
@@ -620,6 +781,7 @@ def _analysis(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
     pdf.subheading(tr.t("pdf.by_weekday"))
     _group_table(
         pdf,
+        ctx,
         tr,
         tr.t("pdf.weekday_column"),
         [([tr.weekday(i), ""], stats) for i, stats in enumerate(analysis.weekdays)],
@@ -629,14 +791,15 @@ def _analysis(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
     pdf.heading(tr.t("pdf.daily_averages"))
     pdf.set_font(FONT, "", 8)
     with pdf.table(
-        col_widths=(26, 12, 10, 16, 16, 16, 62, 22),
+        col_widths=_mark_widths(pdf, (26, 12, 10, 16, 16, 16, 62, 22)),
         headings_style=pdf.table_heading_style(),
         borders_layout="NONE",
-        text_align=("LEFT", "LEFT", "RIGHT", "RIGHT", "RIGHT", "RIGHT", "LEFT", "RIGHT"),
+        text_align=("LEFT", "LEFT", "LEFT", "RIGHT", "RIGHT", "RIGHT", "RIGHT", "LEFT", "RIGHT"),
         line_height=4.8,
         padding=(0.8, 2),
     ) as table:
-        table.row(
+        _heading_row(
+            table,
             [
                 tr.t("pdf.date"),
                 tr.t("pdf.day"),
@@ -646,7 +809,7 @@ def _analysis(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
                 tr.t("pdf.pulse"),
                 tr.t("pdf.category_of_mean"),
                 tr.t("detection.afib"),
-            ]
+            ],
         )
         for index, (day, stats) in enumerate(analysis.days):
             assert stats.systolic and stats.diastolic
@@ -654,18 +817,13 @@ def _analysis(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
                 stats.systolic.mean_rounded, stats.diastolic.mean_rounded
             )
             row = table.row(style=_stripe(index))
+            _mark(row, category)
             row.cell(tr.date(day))
             row.cell(tr.weekday_short(day.weekday()))
             row.cell(str(stats.count))
-            row.cell(str(stats.systolic.mean_rounded))
-            row.cell(str(stats.diastolic.mean_rounded))
-            row.cell(str(stats.pulse.mean_rounded) if stats.pulse else "—")
-            row.cell(
-                tr.category(analysis.scheme, category),
-                style=FontFace(
-                    family=FONT, emphasis="B", color=category.text_color, fill_color=category.color
-                ),
-            )
+            pulse = stats.pulse.mean_rounded if stats.pulse else None
+            _value_cells(row, ctx, stats.systolic.mean_rounded, stats.diastolic.mean_rounded, pulse)
+            row.cell(tr.category(analysis.scheme, category))
             row.cell(
                 str(stats.afib) if stats.afib else "",
                 style=FontFace(family=FONT, emphasis="B", color=AFIB_INK),
@@ -703,7 +861,7 @@ def _overview_content(
     _event_list(pdf, ctx, tr)
     pdf.ln(4)
     pdf.heading(tr.t("pdf.by_time_of_day"))
-    _period_table(pdf, analysis, tr)
+    _period_table(pdf, ctx, tr)
     if category_png is not None:
         pdf.ln(4)
         title = tr.t("pdf.distribution", scheme=tr.scheme_name(analysis.scheme))
@@ -750,76 +908,96 @@ def _with_events(
     return items
 
 
+def _sub_row_indent(pdf: FPDF, date_text: str, arrow: str) -> float:
+    """Left padding of a TruRead row (7 pt) that puts its time under the time of the
+    average (7.5 pt), which follows the date."""
+    pdf.set_font(FONT, "", 7)
+    arrow_width = pdf.get_string_width(arrow)
+    pdf.set_font(FONT, "", 7.5)  # also the table font again
+    return max(1.5, 1.5 + pdf.get_string_width(date_text) - arrow_width)
+
+
+def _line_on_new_day(row: Row, day: date, previous_day: date | None) -> date:
+    """Draw a thin line above ``row`` when it starts a new day (not above the first day).
+
+    Returns ``day``, the previous day for the next row.
+    """
+    if previous_day is not None and day != previous_day:
+        row.cells = [
+            replace(cell, border=CellBordersLayout.TOP) if isinstance(cell, Cell) else cell
+            for cell in row.cells
+        ]
+    return day
+
+
 def _details(pdf: _ReportPDF, ctx: ReportContext, tr: Translator) -> None:
     analysis = ctx.analysis
     pdf.add_page()
     pdf.heading(tr.t("pdf.details"))
+    _bold_note(pdf, ctx, tr)
     pdf.set_font(FONT, "", 7.5)
+    # The lines between days: the table draws cell borders with the current line style.
+    pdf.set_draw_color(*_rgb(DAY_RULE))
+    pdf.set_line_width(DAY_RULE_MM)
     with pdf.table(
-        col_widths=(22, 11, 10, 10, 13, 46, 28, 40),
+        col_widths=_mark_widths(pdf, (31, 10, 10, 13, 52, 24, 40)),
         headings_style=pdf.table_heading_style(),
         borders_layout="NONE",
         text_align=("LEFT", "LEFT", "RIGHT", "RIGHT", "RIGHT", "LEFT", "LEFT", "LEFT"),
         line_height=4.4,
         padding=(0.7, 1.5),
     ) as table:
-        table.row(
+        _heading_row(
+            table,
             [
-                tr.t("pdf.date"),
-                tr.t("pdf.time"),
+                tr.t("pdf.date_time"),
                 tr.t("pdf.sys"),
                 tr.t("pdf.dia"),
                 tr.t("pdf.pulse"),
                 tr.t("pdf.category"),
                 tr.t("pdf.detections"),
                 tr.t("pdf.notes"),
-            ]
+            ],
         )
         # Date and time in the regular weight like the readings (bold "14:30" does not fit).
         event_style = FontFace(family=FONT, color=EVENT_INK, fill_color=EVENT_FILL)
         event_text_style = FontFace(family=FONT, emphasis="B")
         readings = zip(analysis.readings, analysis.reading_categories, strict=True)
         index = -1  # reading rows alternate light and dark grey; event rows are blue
+        previous_day: date | None = None
         for item in _with_events(readings, ctx.events):
             if isinstance(item, _EventRow):
                 event = item.event
                 row = table.row(style=event_style)
-                row.cell(tr.date(event.day))
-                row.cell(tr.time(event.time) if event.time else "")
+                _mark(row)
+                when = tr.datetime(event.moment) if event.time else tr.date(event.day)
+                row.cell(when)
                 text = tr.t("pdf.event_row", number=item.number, description=event.description)
                 row.cell(text, colspan=6, align="LEFT", style=event_text_style)
+                previous_day = _line_on_new_day(row, event.day, previous_day)
                 continue
             reading, category = item
             index += 1
             row = table.row(style=_stripe(index))
-            row.cell(tr.date(reading.timestamp))
-            row.cell(tr.time(reading.timestamp))
-            row.cell(str(reading.systolic))
-            row.cell(str(reading.diastolic))
-            row.cell(str(reading.pulse) if reading.pulse is not None else "—")
-            row.cell(
-                tr.category(analysis.scheme, category),
-                style=FontFace(
-                    family=FONT,
-                    emphasis="B",
-                    size_pt=7,
-                    color=category.text_color,
-                    fill_color=category.color,
-                ),
-            )
+            _mark(row, category)
+            row.cell(tr.datetime(reading.timestamp))
+            _value_cells(row, ctx, reading.systolic, reading.diastolic, reading.pulse)
+            row.cell(tr.category(analysis.scheme, category))
             row.cell(_detections(tr, reading), style=FontFace(family=FONT, color=AFIB_INK))
             row.cell(_notes(tr, reading))
+            previous_day = _line_on_new_day(row, reading.day, previous_day)
             if ctx.show_truread_individual and reading.kind is MeasurementKind.AVERAGE:
+                # Indented so that the times line up with the time of the average above.
+                indent = _sub_row_indent(pdf, tr.date(reading.timestamp) + " ", "↳ ")
                 for part in reading.components:
                     sub = table.row(style=_stripe(index, color=INK_SECONDARY, size_pt=7))
-                    sub.cell("↳", align="RIGHT")
-                    sub.cell(tr.time(part.timestamp))
-                    sub.cell(str(part.systolic))
-                    sub.cell(str(part.diastolic))
-                    sub.cell(str(part.pulse) if part.pulse is not None else "—")
+                    _mark(sub)
+                    sub.cell(f"↳ {tr.time(part.timestamp)}", padding=(0.7, 1.5, 0.7, indent))
+                    _value_cells(sub, ctx, part.systolic, part.diastolic, part.pulse)
                     sub.cell("")
                     sub.cell(_detections(tr, part))
                     sub.cell(tr.t("pdf.truread_single"))
+    pdf.reset_lines()
 
 
 # --------------------------------------------------------------------------- entry point

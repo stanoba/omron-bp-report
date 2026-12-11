@@ -116,3 +116,27 @@ def test_get_scheme():
         get_scheme("custom")
     with pytest.raises(AppError):
         get_scheme("who1999")
+
+
+@pytest.mark.parametrize(
+    ("scheme", "first_raised", "raised_from"),
+    [
+        (ESH_2023, "high_normal", (130, 85)),
+        (ESC_2024, "elevated", (120, 70)),
+        (AHA_2017, "elevated", (120, 80)),
+    ],
+)
+def test_values_above_normal(scheme, first_raised, raised_from):
+    assert scheme.first_raised.key == first_raised
+    assert scheme.raised_from == raised_from
+
+
+def test_custom_scheme_values_above_normal():
+    custom = get_scheme(
+        "custom", (Category("ok", "#00A06B", 0, 0), Category("high", "#C81E1E", 150, 95))
+    )
+    assert custom.first_raised.key == "high"
+    assert custom.raised_from == (150, 95)
+    single = get_scheme("custom", (Category("all", "#00A06B", 0, 0),))
+    assert single.first_raised is None
+    assert single.raised_from == (None, None)

@@ -26,9 +26,22 @@ export has the same columns. Only blood pressure and pulse are reported.
    target band (pulse in a separate panel), the numbered [events](#events) from the config,
    and the number of readings per category.
 3. **Analysis**: min/mean/max by time of day (night, morning, afternoon, evening) and by
-   day of the week, and a table of daily averages.
-4. **Detailed readings**: every reading with its category, detections (AFib, irregular
-   heartbeat, body movement), TruRead marks and notes, and the events as highlighted rows.
+   day of the week, and a table of daily averages. If the daily averages would leave only a
+   few rows on the next page, the two charts of this page get lower so that it all fits.
+4. **Detailed readings**: every reading with its date and time, category, detections (AFib,
+   irregular heartbeat, body movement), TruRead marks and notes, and the events as
+   highlighted rows.
+
+In the detailed readings and the daily averages, a line in the category colour starts each
+row; in the detailed readings a thin line also separates the days.
+
+**Values outside the usual range are in bold**, so it is clear which value of a row is out
+of range: blood pressure from the first category above normal (with ESH 2023 the systolic
+value from 130 or the diastolic from 85 mmHg, high normal; see
+[Classification](#classification-and-targets)) or below 90/60 mmHg, and a pulse outside
+60–100/min. This applies to the readings, the daily averages, the statistics (mean, min and
+max) and the means by time of day and day of the week; a note in the report says so. The
+limits for low pressure and pulse are in `[thresholds]`.
 
 A **brief version** (`--brief`) has exactly two A4 pages, for a physician who needs the
 averages rather than every reading: the summary page, and a page with the trend chart,
@@ -72,8 +85,8 @@ omron-bp-report data                    # all CSV files in data/
 ```
 
 The PDF is written to `reports/bp_report_<from>_<to>_<language>.pdf` (the contents of
-`reports/` are git-ignored too) and a short summary is printed. For the synthetic sample in this repository
-(`omron-bp-report tests\fixtures\omron_sample.csv`):
+`reports/` are git-ignored too) and a short summary is printed. For the synthetic sample in
+this repository (`omron-bp-report tests\fixtures\omron_sample.csv`):
 
 ```
 Blood pressure report 2 Mar 2026 – 15 Mar 2026
@@ -137,6 +150,8 @@ omron-bp-report data\export.csv --scheme esc2024 -o reports\november.pdf
 | `report.layout` | `full` | `full` or `brief` (two pages) |
 | `report.sections.*` | `true` | `summary`, `charts`, `analysis`, `details` on or off (full layout only) |
 | `thresholds.home_systolic` / `home_diastolic` | `135` / `85` | home hypertension threshold |
+| `thresholds.low_systolic` / `low_diastolic` | `90` / `60` | values below them are in bold in the tables |
+| `thresholds.pulse_min` / `pulse_max` | `60` / `100` | a pulse outside this range is in bold in the tables |
 | `targets.mode` | `auto` | `auto` (by age) or `custom` |
 | `targets.systolic_min` … `diastolic_max` | – | override the target limits |
 | `time_of_day.periods` | 4 periods | list of `{ key, start, end, label }` |
@@ -201,6 +216,10 @@ Hypertension ≥140 and/or ≥90.
 130–139 or 80–89 · Stage 2 ≥140 or ≥90 · Hypertensive crisis >180 and/or >120.
 
 **Custom** (`custom`): your own categories in `[[custom_scheme]]`, see the example config.
+
+**Above normal.** Values in bold start at the first category above normal pressure: high
+normal with ESH 2023 (130/85), elevated with ESC 2024 (120/70) and ACC/AHA 2017 (120
+systolic; 80 diastolic, stage 1), and the second category of a custom scheme.
 
 **Home threshold.** Home readings are usually lower than office readings. ESH defines
 hypertension in home measurements as **≥135/85 mmHg**. The report shows the share of

@@ -160,6 +160,7 @@ def run(args: argparse.Namespace, state: dict[str, str]) -> int:
         sections=config.report.sections,
         layout=layout,
         events=events_between(config.events, start, end),
+        limits=config.limits,
     )
     output = _output_path(args.output, config, start, end, language, layout)
     path = render_pdf(context, tr, output)

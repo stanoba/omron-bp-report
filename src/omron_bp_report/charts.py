@@ -37,6 +37,7 @@ SURFACE = "#FFFFFF"
 
 DPI = 200
 FULL_WIDTH_IN = 180 / 25.4  # matches the PDF content width (A4 with 15 mm margins)
+HALF_WIDTH_IN = FULL_WIDTH_IN / 2 - 0.1  # one of two charts side by side
 
 matplotlib.rcParams.update(
     {
@@ -360,14 +361,15 @@ def group_chart(
     groups: Sequence[tuple[str, GroupStats]],
     analysis: Analysis,
     tr: Translator,
-    width_in: float = FULL_WIDTH_IN / 2 - 0.1,
+    height_in: float = 2.5,
+    width_in: float = HALF_WIDTH_IN,
 ) -> bytes:
     """Mean (dot) and min–max range (line) of systolic and diastolic BP per group.
 
     Used for time-of-day periods and weekdays. A dot plot instead of bars, because
     differences of a few mmHg are invisible on bars that must start at zero.
     """
-    fig = Figure(figsize=(width_in, 2.5), layout="constrained")
+    fig = Figure(figsize=(width_in, height_in), layout="constrained")
     ax = fig.subplots()
     _style_axes(ax)
     for value in (analysis.home_systolic, analysis.home_diastolic):
@@ -429,11 +431,11 @@ def group_chart(
     return _to_png(fig)
 
 
-def period_chart(analysis: Analysis, tr: Translator) -> bytes:
+def period_chart(analysis: Analysis, tr: Translator, height_in: float = 2.5) -> bytes:
     groups = [(tr.period(period), stats) for period, stats in analysis.periods]
-    return group_chart(groups, analysis, tr)
+    return group_chart(groups, analysis, tr, height_in)
 
 
-def weekday_chart(analysis: Analysis, tr: Translator) -> bytes:
+def weekday_chart(analysis: Analysis, tr: Translator, height_in: float = 2.5) -> bytes:
     groups = [(tr.weekday_short(i), stats) for i, stats in enumerate(analysis.weekdays)]
-    return group_chart(groups, analysis, tr)
+    return group_chart(groups, analysis, tr, height_in)

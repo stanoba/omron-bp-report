@@ -18,7 +18,7 @@ from omron_bp_report.analysis import DEFAULT_PERIODS, Period
 from omron_bp_report.classification import SCHEME_KEYS, Category
 from omron_bp_report.errors import AppError, Issue
 from omron_bp_report.i18n import LANGUAGES
-from omron_bp_report.models import Event, Patient
+from omron_bp_report.models import Event, Limits, Patient
 from omron_bp_report.parser import TRUREAD_MODES
 
 DEFAULT_CONFIG_NAME = "config.toml"
@@ -65,6 +65,7 @@ class Config:
     report: ReportOptions = field(default_factory=ReportOptions)
     home_systolic: int = 135
     home_diastolic: int = 85
+    limits: Limits = field(default_factory=Limits)
     targets: TargetOptions = field(default_factory=TargetOptions)
     periods: tuple[Period, ...] = DEFAULT_PERIODS
     custom_categories: tuple[Category, ...] | None = None
@@ -274,6 +275,17 @@ def parse_config(data: Mapping[str, Any], path: Path | None = None) -> tuple[Con
     thresholds = root.table("thresholds")
     home_systolic = thresholds.int("home_systolic", 135)
     home_diastolic = thresholds.int("home_diastolic", 85)
+    defaults = Limits()
+    limits = Limits(
+        low_systolic=thresholds.int("low_systolic", defaults.low_systolic),
+        low_diastolic=thresholds.int("low_diastolic", defaults.low_diastolic),
+        pulse_min=thresholds.int("pulse_min", defaults.pulse_min),
+        pulse_max=thresholds.int("pulse_max", defaults.pulse_max),
+    )
+    if limits.pulse_min >= limits.pulse_max:
+        raise AppError(
+            "config_not_lower", key=thresholds.key("pulse_min"), other=thresholds.key("pulse_max")
+        )
     thresholds.finish()
 
     targets_table = root.table("targets")
@@ -291,6 +303,7 @@ def parse_config(data: Mapping[str, Any], path: Path | None = None) -> tuple[Con
         report=report,
         home_systolic=home_systolic,
         home_diastolic=home_diastolic,
+        limits=limits,
         targets=targets,
         periods=_parse_periods(root),
         custom_categories=_parse_custom_scheme(root),

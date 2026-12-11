@@ -29,6 +29,14 @@ details = true
 # Home blood pressure threshold for hypertension (ESH): readings at or above it are counted.
 home_systolic = 135
 home_diastolic = 85
+# Values in bold in the tables of readings and daily averages: blood pressure from the first
+# category above normal (ESH 2023: high normal, 130/85) or below low_systolic/low_diastolic
+# (hypotension), and a pulse outside pulse_min-pulse_max. Lower pulse_min if a low pulse is
+# expected, for example with beta blockers.
+low_systolic = 90
+low_diastolic = 60
+pulse_min = 60
+pulse_max = 100
 
 [targets]
 # auto:   2023 ESH treatment target chosen by the patient's age
@@ -70,7 +78,8 @@ periods = [
 # Custom classification scheme, used only when [report] classification = "custom".
 # Categories go from the lowest to the most severe. A reading gets the most severe
 # category whose sys_from OR dia_from it reaches (both bounds inclusive). The first
-# category is the default and should have sys_from = 0 and dia_from = 0.
+# category is the default and should have sys_from = 0 and dia_from = 0. Values from the
+# second category on are shown in bold in the tables.
 #
 # [[custom_scheme]]
 # key = "ok"
