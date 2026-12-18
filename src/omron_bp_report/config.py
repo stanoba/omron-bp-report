@@ -18,15 +18,24 @@ from omron_bp_report.analysis import DEFAULT_PERIODS, Period
 from omron_bp_report.classification import SCHEME_KEYS, Category
 from omron_bp_report.errors import AppError, Issue
 from omron_bp_report.i18n import LANGUAGES
-from omron_bp_report.models import Event, Limits, Patient
+from omron_bp_report.models import Event, Limits, Medication, Patient
 from omron_bp_report.parser import TRUREAD_MODES
+from omron_bp_report.report.templates import (
+    BUILTIN_TEMPLATES,
+    FULL,
+    MODULE_NAMES,
+    NEW_PAGE,
+    Template,
+    without_sections,
+)
 
 DEFAULT_CONFIG_NAME = "config.toml"
 SEXES = ("male", "female", "other")
 TARGET_MODES = ("auto", "custom")
 SECTIONS = ("summary", "charts", "analysis", "details")
-LAYOUTS = ("full", "brief")
+LAYOUTS = tuple(BUILTIN_TEMPLATES)  # the allowed values of the older report.layout
 _COLOR = re.compile(r"^#[0-9A-Fa-f]{6}$")
+_TEMPLATE_NAME = re.compile(r"^[\w-]+$")  # also a part of the PDF file name
 _CLOCK = re.compile(r"^(\d{1,2}):(\d{2})$")
 
 
@@ -37,8 +46,16 @@ class ReportOptions:
     classification: str = "esh2023"
     truread: str = "average"
     show_truread_individual: bool = False
-    layout: str = "full"
+    template: str = FULL.key
+    before_after_days: int = 7
     sections: dict[str, bool] = field(default_factory=lambda: dict.fromkeys(SECTIONS, True))
+    encrypt: bool = False  # protect the PDF with the password
+    password: str | None = field(default=None, repr=False)
+
+    @property
+    def pdf_password(self) -> str | None:
+        """The password of the PDF, or None when it is not protected."""
+        return self.password if self.encrypt else None
 
 
 @dataclass(slots=True)
@@ -70,7 +87,19 @@ class Config:
     periods: tuple[Period, ...] = DEFAULT_PERIODS
     custom_categories: tuple[Category, ...] | None = None
     events: tuple[Event, ...] = ()
+    templates: dict[str, Template] = field(default_factory=lambda: dict(BUILTIN_TEMPLATES))
     path: Path | None = None
+
+    def template(self, name: str | None = None) -> Template:
+        """The template ``name`` (default: report.template); [report.sections] switch off
+        modules of the full template."""
+        name = name or self.report.template
+        template = self.templates.get(name)
+        if template is None:
+            raise AppError("unknown_template", value=name, allowed=", ".join(self.templates))
+        if name == FULL.key:
+            template = without_sections(template, self.report.sections)
+        return template
 
 
 class _Table:
@@ -218,6 +247,40 @@ def _event_time(value: Any, key: str) -> time | None:
     return time(minutes // 60, minutes % 60)
 
 
+def _parse_medications(root: _Table) -> tuple[Medication, ...]:
+    """The [[medication]] tables, in their order."""
+    items = _list_of_tables(root.raw("medication"), "medication")
+    medications = []
+    for index, item in enumerate(items):
+        table = _Table(item, f"medication[{index}]", root.issues)
+        name = (table.str("name") or "").strip()
+        if not name:
+            raise AppError("config_missing_key", key=table.key("name"))
+        dose = (table.str("dose") or "").strip() or None
+        medications.append(
+            Medication(
+                name,
+                dose,
+                _time_list(table, "times"),
+                table.bool("blood_pressure", False),
+            )
+        )
+        table.finish()
+    return tuple(medications)
+
+
+def _time_list(table: _Table, name: str) -> tuple[time, ...]:
+    """A list of times of day ("HH:MM" or TOML local times), in order, without repeats."""
+    value = table.raw(name)
+    key = table.key(name)
+    if value is None:
+        return ()
+    if not isinstance(value, list):
+        raise AppError("config_invalid_type", key=key, expected="list_of_times")
+    times = {_event_time(item, f"{key}[{index}]") for index, item in enumerate(value)}
+    return tuple(sorted(times))
+
+
 def _parse_custom_scheme(root: _Table) -> tuple[Category, ...] | None:
     items = _list_of_tables(root.raw("custom_scheme"), "custom_scheme")
     if not items:
@@ -245,6 +308,49 @@ def _parse_custom_scheme(root: _Table) -> tuple[Category, ...] | None:
     return tuple(categories)
 
 
+def _parse_templates(root: _Table) -> dict[str, Template]:
+    """The built-in templates, replaced or completed by the [template.NAME] tables."""
+    section = root.table("template")
+    templates = dict(BUILTIN_TEMPLATES)
+    for name in list(section.data):
+        table = section.table(name)
+        if not _TEMPLATE_NAME.match(name):
+            raise AppError("config_invalid_name", key=table.name)
+        base = templates.get(name)  # full or brief: the keys left out keep their values
+        modules = _template_modules(table, base)
+        subtitle = table.labels("subtitle") if table.raw("subtitle") is not None else None
+        templates[name] = Template(
+            key=name,
+            modules=modules,
+            compact=table.bool("compact", base.compact if base else False),
+            subtitle=subtitle if subtitle is not None else (base.subtitle if base else None),
+            subtitle_key=None if subtitle is not None or base is None else base.subtitle_key,
+        )
+        table.finish()
+    section.finish()
+    return templates
+
+
+def _template_modules(table: _Table, base: Template | None) -> tuple[str, ...]:
+    value = table.raw("modules")
+    key = table.key("modules")
+    if value is None:
+        if base is None:
+            raise AppError("config_missing_key", key=key)
+        return base.modules
+    if (
+        not isinstance(value, list)
+        or not all(isinstance(item, str) for item in value)
+        or all(item == NEW_PAGE for item in value)
+    ):
+        raise AppError("config_invalid_type", key=key, expected="list_of_modules")
+    allowed = (*MODULE_NAMES, NEW_PAGE)
+    for item in value:
+        if item not in allowed:
+            raise AppError("config_invalid_value", key=key, value=item, allowed=", ".join(allowed))
+    return tuple(value)
+
+
 def parse_config(data: Mapping[str, Any], path: Path | None = None) -> tuple[Config, list[Issue]]:
     """Validate a parsed TOML document and build a :class:`Config`."""
     issues: list[Issue] = []
@@ -255,22 +361,37 @@ def parse_config(data: Mapping[str, Any], path: Path | None = None) -> tuple[Con
         name=patient_table.str("name"),
         birth_date=patient_table.date("birth_date"),
         sex=patient_table.str("sex", allowed=SEXES),
+        medications=_parse_medications(root),
     )
     patient_table.finish()
 
     report_table = root.table("report")
     sections_table = report_table.table("sections")
+    template = report_table.str("template")
+    layout = report_table.str("layout", FULL.key, LAYOUTS)  # the older name of "template"
     report = ReportOptions(
         language=report_table.str("language", "en", LANGUAGES),
         output_dir=Path(report_table.str("output_dir", "reports")),
         classification=report_table.str("classification", "esh2023", SCHEME_KEYS),
         truread=report_table.str("truread", "average", TRUREAD_MODES),
         show_truread_individual=report_table.bool("show_truread_individual", False),
-        layout=report_table.str("layout", "full", LAYOUTS),
+        template=template or layout,
+        before_after_days=report_table.int("before_after_days", 7),
         sections={name: sections_table.bool(name, True) for name in SECTIONS},
+        encrypt=report_table.bool("encrypt", False),
+        password=report_table.str("password") or None,
     )
     sections_table.finish()
     report_table.finish()
+    if report.encrypt and report.password is None:
+        raise AppError("config_missing_key", key=report_table.key("password"))
+    if report.before_after_days < 1:
+        raise AppError(
+            "config_invalid_value",
+            key=report_table.key("before_after_days"),
+            value=report.before_after_days,
+            allowed="1, 2, 3, …",
+        )
 
     thresholds = root.table("thresholds")
     home_systolic = thresholds.int("home_systolic", 135)
@@ -308,9 +429,18 @@ def parse_config(data: Mapping[str, Any], path: Path | None = None) -> tuple[Con
         periods=_parse_periods(root),
         custom_categories=_parse_custom_scheme(root),
         events=_parse_events(root),
+        templates=_parse_templates(root),
         path=path,
     )
     root.finish()
+
+    if report.template not in config.templates:
+        raise AppError(
+            "config_invalid_value",
+            key=report_table.key("template"),
+            value=report.template,
+            allowed=", ".join(config.templates),
+        )
 
     if report.classification == "custom" and not config.custom_categories:
         raise AppError("custom_scheme_missing")

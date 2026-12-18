@@ -207,3 +207,43 @@ def test_single_day_report_with_event(write_csv, tmp_path):
     config = _events_config(tmp_path / "events.toml", ["2026-01-16"], layout="brief")
     assert main([str(write_csv(SMALL_ROWS)), "-c", str(config), "-o", "day.pdf"]) == 0
     assert page_count(tmp_path / "day.pdf") == 2
+
+
+def test_template_from_the_config(sample_csv, tmp_path):
+    (tmp_path / "config.toml").write_text(
+        '[template.doctor]\nmodules = ["patient", "statistics", "new_page", "trend"]\n'
+        'subtitle = "For the GP"\n',
+        encoding="utf-8",
+    )
+    assert main([str(sample_csv), "-t", "doctor", "-o", "."]) == 0
+    doctor = tmp_path / "bp_report_2026-03-02_2026-03-15_en_doctor.pdf"
+    assert page_count(doctor) == 2
+    assert main([str(sample_csv), "--template", "brief", "-o", "."]) == 0
+    assert page_count(tmp_path / "bp_report_2026-03-02_2026-03-15_en_brief.pdf") == 2
+    # A template for a physician from the example config; no events, so no before_after.
+    assert main([str(sample_csv), "-c", str(EXAMPLE), "-t", "gp", "-o", "."]) == 0
+    assert page_count(tmp_path / "bp_report_2026-03-02_2026-03-15_en_gp.pdf") == 2
+
+
+def test_unknown_template(sample_csv, capsys):
+    assert main([str(sample_csv), "--lang", "sk", "-t", "doctor"]) == 1
+    assert "neznáma šablóna 'doctor' (dostupné: full, brief)" in capsys.readouterr().err
+
+
+def test_password(sample_csv, tmp_path, capsys):
+    """encrypt = true: the PDF opens only with the password, its metadata is encrypted."""
+    config = tmp_path / "config.toml"
+    settings = '[patient]\nname = "John Doe"\n\n[report]\npassword = "secret 123"\n'
+    config.write_text(settings + "encrypt = true\n", encoding="utf-8")
+    assert main([str(sample_csv), "-o", str(tmp_path / "a.pdf")]) == 0
+    data = (tmp_path / "a.pdf").read_bytes()
+    assert b"/Encrypt" in data and b"/AESV3" in data
+    assert b"John Doe" not in data
+    assert page_count(tmp_path / "a.pdf") == 5
+    assert "report.password" in capsys.readouterr().out
+
+    config.write_text(settings + "encrypt = false\n", encoding="utf-8")
+    assert main([str(sample_csv), "-o", str(tmp_path / "b.pdf")]) == 0
+    data = (tmp_path / "b.pdf").read_bytes()
+    assert b"/Encrypt" not in data and b"John Doe" in data
+    assert "report.password" not in capsys.readouterr().out

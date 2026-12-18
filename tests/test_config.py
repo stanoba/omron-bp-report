@@ -8,7 +8,9 @@ import pytest
 
 from omron_bp_report.config import load_config, parse_config
 from omron_bp_report.errors import AppError
+from omron_bp_report.i18n import Translator
 from omron_bp_report.models import Event, Limits, events_between
+from omron_bp_report.report.templates import BRIEF, BUILTIN_TEMPLATES, FULL, NEW_PAGE
 
 EXAMPLE = Path(__file__).parents[1] / "config.example.toml"
 
@@ -19,7 +21,9 @@ def test_defaults():
     assert config.report.language == "en"
     assert config.report.classification == "esh2023"
     assert config.report.truread == "average"
-    assert config.report.layout == "full"
+    assert config.report.template == "full"
+    assert config.template() == FULL
+    assert config.templates == BUILTIN_TEMPLATES
     assert (config.home_systolic, config.home_diastolic) == (135, 85)
     assert config.targets.mode == "auto"
     assert [p.key for p in config.periods] == ["night", "morning", "afternoon", "evening"]
@@ -216,6 +220,17 @@ def test_example_events_parse_when_uncommented():
     ]
 
 
+def test_example_medications_parse_when_uncommented():
+    text = EXAMPLE.read_text(encoding="utf-8")
+    block = text[text.index("# [[medication]]") : text.index("[report]")]
+    data = tomllib.loads("\n".join(line.removeprefix("# ") for line in block.splitlines()))
+    config, issues = parse_config(data)
+    assert issues == []
+    names = [m.name for m in config.patient.medications]
+    assert names == ["Ramipril 5 mg", "Metoprolol 50 mg", "Atorvastatin 20 mg"]
+    assert config.patient.medication_times == (time(8), time(20))
+
+
 def test_events_between():
     events = [Event(date(2026, 3, d), f"day {d}") for d in (20, 1, 2, 15, 16)]
     selected = events_between(events, date(2026, 3, 2), date(2026, 3, 15))
@@ -243,3 +258,245 @@ def test_invalid_limits(thresholds, code, key):
         parse_config({"thresholds": thresholds})
     assert exc.value.code == code
     assert exc.value.params["key"] == key
+
+
+def test_templates():
+    config, issues = parse_config(
+        {
+            "report": {"template": "doctor"},
+            "template": {
+                "doctor": {
+                    "modules": ["patient", "trend", NEW_PAGE, "daily"],
+                    "subtitle": {"en": "For the GP", "sk": "Pre lekára"},
+                },
+                "short-2": {"modules": ["trend"], "compact": True, "subtitle": "Kontrola"},
+            },
+        }
+    )
+    assert issues == []
+    doctor = config.template()
+    assert doctor.key == "doctor"
+    assert doctor.pages == (("patient", "trend"), ("daily",))
+    assert not doctor.compact
+    assert doctor.subtitle == {"en": "For the GP", "sk": "Pre lekára"}
+    short = config.template("short-2")
+    assert short.compact
+    assert short.subtitle == {"en": "Kontrola", "sk": "Kontrola"}
+    assert config.template("brief") == BRIEF
+
+
+def test_builtin_templates_can_be_changed():
+    config, _ = parse_config(
+        {
+            "template": {
+                "full": {"modules": ["patient", "details"]},
+                "brief": {"modules": ["patient", NEW_PAGE, "trend"], "subtitle": ""},
+            }
+        }
+    )
+    full, brief = config.template("full"), config.template("brief")
+    assert full.modules == ("patient", "details")
+    assert not full.compact
+    # The keys left out keep the built-in values; an empty subtitle hides it.
+    assert brief.compact
+    assert brief.subtitle == {"en": "", "sk": ""}
+    config, _ = parse_config({"template": {"brief": {"compact": False}}})
+    assert config.template("brief").modules == BRIEF.modules
+    assert config.template("brief").subtitle_key == BRIEF.subtitle_key
+
+
+def test_sections_apply_to_the_full_template_only():
+    config, _ = parse_config({"report": {"sections": {"charts": False, "details": False}}})
+    assert "trend" not in config.template("full").modules
+    assert "details" not in config.template().modules
+    assert config.template("brief") == BRIEF
+
+
+def test_layout_is_the_older_name_of_template():
+    config, issues = parse_config({"report": {"layout": "brief"}})
+    assert issues == []
+    assert config.report.template == "brief"
+    config, issues = parse_config({"report": {"layout": "brief", "template": "full"}})
+    assert issues == []
+    assert config.report.template == "full"
+    with pytest.raises(AppError) as exc:  # only full and brief, as before templates
+        parse_config({"report": {"layout": "gp"}})
+    assert exc.value.code == "config_invalid_value"
+
+
+def test_unknown_template():
+    config, _ = parse_config({})
+    with pytest.raises(AppError) as exc:
+        config.template("doctor")
+    assert exc.value.code == "unknown_template"
+    assert exc.value.params["allowed"] == "full, brief"
+
+
+def _template(**keys) -> dict:
+    """A config with the template x."""
+    return {"template": {"x": keys}}
+
+
+MODULES_KEY = "template.x.modules"
+
+
+@pytest.mark.parametrize(
+    ("data", "code", "key"),
+    [
+        ({"report": {"template": "doctor"}}, "config_invalid_value", "report.template"),
+        (_template(), "config_missing_key", MODULES_KEY),
+        (_template(modules="trend"), INVALID, MODULES_KEY),
+        (_template(modules=[]), INVALID, MODULES_KEY),
+        (_template(modules=[NEW_PAGE]), INVALID, MODULES_KEY),
+        (_template(modules=["trend", 1]), INVALID, MODULES_KEY),
+        (_template(modules=["trends"]), "config_invalid_value", MODULES_KEY),
+        (_template(modules=["trend"], compact="yes"), INVALID, "template.x.compact"),
+        (_template(modules=["trend"], subtitle=1), INVALID, "template.x.subtitle"),
+        (
+            {"template": {"my report": {"modules": ["trend"]}}},
+            "config_invalid_name",
+            "template.my report",
+        ),
+        ({"template": {"x": "trend"}}, INVALID, "template.x"),
+        ({"template": "brief"}, INVALID, "template"),
+    ],
+)
+def test_invalid_templates(data, code, key):
+    with pytest.raises(AppError) as exc:
+        parse_config(data)
+    assert exc.value.code == code
+    assert exc.value.params["key"] == key
+
+
+def test_template_unknown_key_warns():
+    _, issues = parse_config({"template": {"x": {"modules": ["trend"], "colour": "red"}}})
+    assert [i.params["key"] for i in issues] == ["template.x.colour"]
+
+
+def test_example_templates():
+    text = EXAMPLE.read_text(encoding="utf-8")
+    block = text[text.index("# [template.full]") : text.index("# Templates for physicians")]
+    uncommented = "\n".join(line.removeprefix("#").removeprefix(" ") for line in block.splitlines())
+    config, issues = parse_config(tomllib.loads(text.replace(block, uncommented + "\n")))
+    assert issues == []
+    # The commented full and brief are the built-in ones.
+    assert config.template("full").modules == FULL.modules
+    brief = config.template("brief")
+    assert (brief.modules, brief.compact) == (BRIEF.modules, BRIEF.compact)
+    assert brief.subtitle["sk"] == "Skrátená verzia"
+    # The templates for physicians are in the example only, not built in.
+    assert set(BUILTIN_TEMPLATES) == {"full", "brief"}
+    config, issues = parse_config(tomllib.loads(text))
+    assert issues == []
+    assert list(config.templates) == ["full", "brief", "internist", "cardiologist", "gp"]
+    assert config.template("gp").pages[-1] == ("trend", "before_after", "time_of_day")
+    assert config.template("internist").subtitle_text(Translator("sk")) == "Pre internistu"
+
+
+def test_password():
+    config, _ = parse_config({})
+    report = config.report
+    assert (report.encrypt, report.password, report.pdf_password) == (False, None, None)
+    config, issues = parse_config({"report": {"encrypt": True, "password": "5005141234"}})
+    assert issues == []
+    assert config.report.pdf_password == "5005141234"
+    assert "5005141234" not in repr(config)
+    # encrypt = false: the password stays in the config, the PDF has none.
+    config, _ = parse_config({"report": {"encrypt": False, "password": "5005141234"}})
+    assert config.report.pdf_password is None
+
+
+@pytest.mark.parametrize("password", [None, ""])
+def test_encrypt_needs_a_password(password):
+    report = {"encrypt": True} | ({} if password is None else {"password": password})
+    with pytest.raises(AppError) as exc:
+        parse_config({"report": report})
+    assert exc.value.code == "config_missing_key"
+    assert exc.value.params == {"key": "report.password"}
+
+
+def test_password_is_a_string():
+    with pytest.raises(AppError) as exc:
+        parse_config({"report": {"encrypt": True, "password": 5005141234}})
+    assert exc.value.code == INVALID
+    assert exc.value.params == {"key": "report.password", "expected": "string"}
+
+
+def test_before_after_days():
+    config, _ = parse_config({})
+    assert config.report.before_after_days == 7
+    config, _ = parse_config({"report": {"before_after_days": 14}})
+    assert config.report.before_after_days == 14
+    for value, code in ((0, "config_invalid_value"), ("7", INVALID)):
+        with pytest.raises(AppError) as exc:
+            parse_config({"report": {"before_after_days": value}})
+        assert exc.value.code == code
+        assert exc.value.params["key"] == "report.before_after_days"
+
+
+def test_medications():
+    config, _ = parse_config({})
+    assert config.patient.medications == ()
+    assert config.patient.medication_times == ()
+    data = {
+        "medication": [
+            {
+                "name": " Ramipril 5 mg ",
+                "dose": "1 tablet",
+                "times": ["9:00"],
+                "blood_pressure": True,
+            },
+            {"name": "Atorvastatin 20 mg", "times": ["20:00"]},
+            {"name": "Metoprolol", "times": ["21:00", time(9)], "blood_pressure": True},
+            {"name": "Ibuprofen", "dose": "when needed"},
+        ]
+    }
+    config, issues = parse_config(data)
+    assert issues == []
+    ramipril, statin, metoprolol, ibuprofen = config.patient.medications
+    assert (ramipril.name, ramipril.dose, ramipril.times) == (
+        "Ramipril 5 mg",
+        "1 tablet",
+        (time(9),),
+    )
+    assert not statin.blood_pressure and statin.dose is None
+    assert metoprolol.times == (time(9), time(21))
+    assert ibuprofen.times == ()
+    # Only the blood pressure medicines count for the time after the medicine.
+    assert config.patient.medication_times == (time(9), time(21))
+
+
+@pytest.mark.parametrize(
+    ("item", "code", "params"),
+    [
+        ({"dose": "1 tablet"}, "config_missing_key", {"key": "medication[0].name"}),
+        ({"name": " "}, "config_missing_key", {"key": "medication[0].name"}),
+        (
+            {"name": "A", "times": "09:00"},
+            INVALID,
+            {"key": "medication[0].times", "expected": "list_of_times"},
+        ),
+        (
+            {"name": "A", "times": ["09:00", "25:00"]},
+            INVALID,
+            {"key": "medication[0].times[1]", "expected": "time"},
+        ),
+        (
+            {"name": "A", "blood_pressure": "yes"},
+            INVALID,
+            {"key": "medication[0].blood_pressure", "expected": "boolean"},
+        ),
+    ],
+)
+def test_invalid_medications(item, code, params):
+    with pytest.raises(AppError) as exc:
+        parse_config({"medication": [item]})
+    assert exc.value.code == code
+    assert exc.value.params == params
+
+
+def test_medication_unknown_key_warns():
+    _, issues = parse_config({"medication": [{"name": "A", "time": "09:00"}]})
+    assert [(i.code, i.params["key"]) for i in issues] == [
+        ("config_unknown_key", "medication[0].time")
+    ]

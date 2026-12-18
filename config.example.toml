@@ -9,6 +9,27 @@ name = "John Doe"
 birth_date = 1950-05-14          # YYYY-MM-DD; used for the age and the age-based target
 sex = "male"                     # male | female | other
 
+# Medicines, shown on the patient card by the time they are taken: one [[medication]]
+# block for each. dose: how much at a time when it is not one tablet, or another note
+# (free text); times: when it is taken every day (may be several); blood_pressure = true
+# marks a blood pressure medicine: the low_pressure module groups the readings by the
+# time after it.
+#
+# [[medication]]
+# name = "Ramipril 5 mg"
+# times = ["08:00"]
+# blood_pressure = true
+#
+# [[medication]]
+# name = "Metoprolol 50 mg"
+# dose = "1/2"
+# times = ["08:00", "20:00"]
+# blood_pressure = true
+#
+# [[medication]]
+# name = "Atorvastatin 20 mg"
+# times = ["20:00"]
+
 [report]
 language = "en"                  # en | sk   (the --lang option overrides it)
 output_dir = "reports"           # where PDFs are written (relative to the current folder)
@@ -16,23 +37,85 @@ classification = "esh2023"       # esh2023 | esc2024 | aha2017 | custom
 truread = "average"              # average: a TruRead series is one reading (as in the OMRON app)
                                  # individual: each of the three measurements is a reading
 show_truread_individual = false  # list the individual TruRead measurements in the details table
-layout = "full"                  # full | brief   (brief: two pages with the summary, trend,
-                                 # time of day and categories; the --brief option sets it too)
+before_after_days = 7            # the before_after module: days before and after each event
+template = "full"                # full | brief | a [template.NAME] below, e.g. internist
+                                 # (brief: two pages with the summary, trend, time of day
+                                 # and categories; -t NAME and --brief override it)
+encrypt = false                  # true: the PDF opens only with the password below
+# password = ""                  # one password for all reports (AES-256); the physician
+                                 # needs it: give it another way than the PDF
 
-[report.sections]                # turn parts of the full report on or off
+[report.sections]                # turn parts of the full template on or off
 summary = true
 charts = true
 analysis = true
 details = true
 
+# Report templates: the modules of a report in order; "new_page" starts a new page.
+# Modules: patient, statistics, variability, classification, notes, trend, categories,
+# before_after, time_of_day, day_charts, weekdays, daily, pulse, arrhythmia, details (see
+# the README). A template other than full adds its name to the PDF file name.
+# compact = true saves space like the brief version: lower charts, and the categories
+# chart is left out when a page does not fit. subtitle is shown after the period on page 1:
+# a text, or { en = "...", sk = "..." }.
+#
+# full and brief are built in, as below: a [template.full] or [template.brief] table
+# changes them, and the keys it leaves out keep these values.
+#
+# [template.full]
+# modules = [
+#   "patient", "statistics", "classification", "notes", "new_page",
+#   "trend", "categories", "new_page",
+#   "time_of_day", "day_charts", "weekdays", "daily", "new_page",
+#   "details",
+# ]
+#
+# [template.brief]
+# modules = [
+#   "patient", "statistics", "classification", "notes", "new_page",
+#   "trend", "time_of_day", "categories",
+# ]
+# compact = true
+# subtitle = { en = "Brief version", sk = "Skrátená verzia" }
+
+# Templates for physicians: omron-bp-report data -t internist (cardiologist, gp). Change
+# them, remove them or add your own [template.NAME]. Enter changes in treatment as events
+# (see [[event]] below) so that before_after compares the readings around them.
+
+[template.internist]             # treatment of high blood pressure and arrhythmia
+modules = [
+  "patient", "statistics", "classification", "notes", "new_page",
+  "trend", "before_after", "new_page",
+  "time_of_day", "day_charts", "daily", "new_page",
+  "low_pressure", "new_page",
+  "pulse", "arrhythmia",
+]
+subtitle = { en = "For the internist", sk = "Pre internistu" }
+
+[template.cardiologist]          # the heart: variability, pulse and rhythm
+modules = [
+  "patient", "statistics", "classification", "notes", "new_page",
+  "trend", "variability", "new_page",
+  "pulse", "arrhythmia",
+]
+subtitle = { en = "For the cardiologist", sk = "Pre kardiológa" }
+
+[template.gp]                    # the general practitioner, e.g. with cholesterol treatment
+modules = [
+  "patient", "statistics", "classification", "notes", "new_page",
+  "trend", "before_after", "time_of_day",
+]
+subtitle = { en = "For the general practitioner", sk = "Pre všeobecného lekára" }
+
 [thresholds]
 # Home blood pressure threshold for hypertension (ESH): readings at or above it are counted.
 home_systolic = 135
 home_diastolic = 85
-# Values in bold in the tables of readings and daily averages: blood pressure from the first
-# category above normal (ESH 2023: high normal, 130/85) or below low_systolic/low_diastolic
-# (hypotension), and a pulse outside pulse_min-pulse_max. Lower pulse_min if a low pulse is
-# expected, for example with beta blockers.
+# Values in bold in the tables: blood pressure from the first category above normal
+# (ESH 2023: high normal, 130/85) or below low_systolic/low_diastolic (hypotension), and a
+# pulse outside pulse_min-pulse_max. Lower pulse_min if a low pulse is expected, for
+# example with beta blockers. The low_pressure module counts the readings below
+# low_systolic or low_diastolic as low.
 low_systolic = 90
 low_diastolic = 60
 pulse_min = 60

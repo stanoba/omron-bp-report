@@ -74,17 +74,20 @@ def build_parser() -> argparse.ArgumentParser:
         help="count TruRead series as one average or as individual readings",
     )
     parser.add_argument(
-        "--layout",
-        choices=LAYOUTS,
-        help="full report, or a brief two-page report (summary, trend, time of day)",
+        "-t",
+        "--template",
+        metavar="NAME",
+        help="report template: full, brief (two pages) or one from the config",
     )
     parser.add_argument(
         "--brief",
-        dest="layout",
+        dest="template",
         action="store_const",
         const="brief",
-        help="same as --layout brief",
+        help="same as --template brief",
     )
+    # The older name of --template, for full and brief.
+    parser.add_argument("--layout", dest="template", choices=LAYOUTS, help=argparse.SUPPRESS)
     parser.add_argument(
         "-o",
         "--output",
@@ -105,9 +108,9 @@ def _print_issues(tr: Translator, issues: Sequence[Issue]) -> None:
 
 
 def _output_path(
-    arg: Path | None, config: Config, start: date, end: date, lang: str, layout: str
+    arg: Path | None, config: Config, start: date, end: date, lang: str, template: str
 ) -> Path:
-    name = output_filename(start, end, lang, layout)
+    name = output_filename(start, end, lang, template)
     if arg is None:
         return config.report.output_dir / name
     if arg.suffix.lower() == ".pdf":
@@ -123,7 +126,7 @@ def run(args: argparse.Namespace, state: dict[str, str]) -> int:
     _print_issues(tr, config_issues)
 
     truread_mode = args.truread or config.report.truread
-    layout = args.layout or config.report.layout
+    template = config.template(args.template)
     paths = expand_inputs(args.inputs)
     result = load_readings(paths, truread_mode)
     _print_issues(tr, result.issues)
@@ -157,13 +160,14 @@ def run(args: argparse.Namespace, state: dict[str, str]) -> int:
         period_end=end,
         truread_mode=truread_mode,
         show_truread_individual=config.report.show_truread_individual,
-        sections=config.report.sections,
-        layout=layout,
+        template=template,
         events=events_between(config.events, start, end),
+        before_after_days=config.report.before_after_days,
         limits=config.limits,
     )
-    output = _output_path(args.output, config, start, end, language, layout)
-    path = render_pdf(context, tr, output)
+    output = _output_path(args.output, config, start, end, language, template.key)
+    password = config.report.pdf_password
+    path = render_pdf(context, tr, output, password)
 
     summary = analysis.summary
     print(tr.t("cli.summary_title", start=tr.date(start), end=tr.date(end)))
@@ -189,6 +193,8 @@ def run(args: argparse.Namespace, state: dict[str, str]) -> int:
         )
     )
     print(tr.t("cli.summary_saved", path=str(path)))
+    if password:
+        print(tr.t("cli.summary_password"))
     return 0
 
 

@@ -18,6 +18,8 @@ export has the same columns. Only blood pressure and pulse are reported.
 
 ## What the report contains
 
+The full report has four parts:
+
 1. **Summary**: patient details, average BP and its category, average pulse, number of
    readings, possible AFib detections, the share of readings at or above the home threshold,
    the share within the personal target range, a statistics table (mean, SD, min, max, also
@@ -48,10 +50,16 @@ averages rather than every reading: the summary page, and a page with the trend 
 the time-of-day table and the readings per category. Its file name ends in `_brief`, so it
 does not replace the full report.
 
+Both are [templates](#templates), lists of report modules: you can change them or add your
+own in `config.toml`. [`config.example.toml`](config.example.toml) has three for a
+physician: `internist` for the treatment of high blood pressure and arrhythmia,
+`cardiologist` for the heart, and `gp` for the general practitioner (see
+[Templates for physicians](#templates-for-physicians)).
+
 ## Requirements
 
 - Python 3.11 or newer
-- `matplotlib` and `fpdf2` (installed automatically)
+- `matplotlib`, `fpdf2` and `cryptography` (installed automatically)
 
 ## Installation
 
@@ -106,6 +114,10 @@ omron-bp-report data\export.csv --lang sk
 # Brief two-page report for the physician
 omron-bp-report data --brief
 
+# A template from config.toml (see Templates): for the cardiologist, or your own
+omron-bp-report data -t cardiologist
+omron-bp-report data -t doctor --days 30
+
 # Several exports (overlapping rows are removed), a whole folder or a glob pattern
 omron-bp-report data\
 omron-bp-report "data\*.csv" --from 2026-11-01 --to 2026-11-30
@@ -128,7 +140,8 @@ omron-bp-report data\export.csv --scheme esc2024 -o reports\november.pdf
 | `--days N` | only the last N days, up to `--to` or else up to the day of the last reading (not with `--from`) |
 | `-s, --scheme esh2023\|esc2024\|aha2017\|custom` | classification scheme |
 | `--truread average\|individual` | how TruRead series are counted (see below) |
-| `--layout full\|brief`, `--brief` | full report or the brief two-page version (overrides `report.layout`) |
+| `-t, --template NAME` | report template: `full`, `brief` or one from the config (overrides `report.template`) |
+| `--brief` | same as `--template brief` |
 | `-o, --output PATH` | output PDF file, or folder for the generated file name |
 | `-v, --verbose` | show a traceback on errors |
 
@@ -142,21 +155,26 @@ omron-bp-report data\export.csv --scheme esc2024 -o reports\november.pdf
 | `patient.name` | – | name shown in the report |
 | `patient.birth_date` | – | `YYYY-MM-DD`; used for the age and the age-based target |
 | `patient.sex` | – | `male`, `female` or `other` (shown only) |
+| `[[medication]]` | – | the patient's medicines, shown on the patient card: `name`, `dose` (how much at a time when not one tablet, or a note; free text), `times` (when taken every day) and `blood_pressure = true` for a blood pressure medicine, see [Medicines](#medicines) |
 | `report.language` | `en` | `en` or `sk` |
 | `report.output_dir` | `reports` | output folder |
 | `report.classification` | `esh2023` | `esh2023`, `esc2024`, `aha2017` or `custom` |
 | `report.truread` | `average` | `average` or `individual` |
 | `report.show_truread_individual` | `false` | list the individual TruRead measurements in the details |
-| `report.layout` | `full` | `full` or `brief` (two pages) |
-| `report.sections.*` | `true` | `summary`, `charts`, `analysis`, `details` on or off (full layout only) |
+| `report.template` | `full` | `full`, `brief` (two pages) or a `[template.NAME]`; `report.layout` is its older name |
+| `report.before_after_days` | `7` | how many days before and after each event the `before_after` module compares |
+| `report.sections.*` | `true` | `summary`, `charts`, `analysis`, `details` on or off (full template only) |
+| `report.encrypt` | `false` | `true`: the PDF opens only with `report.password`, see [Password](#password) |
+| `report.password` | – | the password of all reports |
 | `thresholds.home_systolic` / `home_diastolic` | `135` / `85` | home hypertension threshold |
-| `thresholds.low_systolic` / `low_diastolic` | `90` / `60` | values below them are in bold in the tables |
+| `thresholds.low_systolic` / `low_diastolic` | `90` / `60` | values below them are in bold in the tables and count as low in `low_pressure` |
 | `thresholds.pulse_min` / `pulse_max` | `60` / `100` | a pulse outside this range is in bold in the tables |
 | `targets.mode` | `auto` | `auto` (by age) or `custom` |
 | `targets.systolic_min` … `diastolic_max` | – | override the target limits |
 | `time_of_day.periods` | 4 periods | list of `{ key, start, end, label }` |
 | `[[custom_scheme]]` | – | categories of the custom scheme |
 | `[[event]]` | – | events with `date`, optional `time` and `description`, see [Events](#events) |
+| `[template.NAME]` | – | report templates with `modules`, `compact` and `subtitle`, see [Templates](#templates) |
 
 Unknown keys produce a warning; invalid values stop the program with a message that names
 the key.
@@ -179,16 +197,150 @@ description = "Flu with fever for three days"
 
 Events within the report period are numbered by date and time and marked with a dotted line
 in the trend chart: at their time, or at the start of their day when they have no time. In
-the full report they are also highlighted rows of the detailed readings, with the same
-numbers: an event with a time goes between the readings around it (before a reading at the
-same minute), one without a time before the first reading of its day, so the readings around
-a change are easy to see. Without the detailed readings section, and in the brief version,
-they are listed under the trend chart instead. Events outside the period are left out, so
-one config can keep the whole history. A single-day report draws lines only for events with
-a time. In the brief version a long list of events makes the trend chart lower and, if
-needed, leaves out the category chart (page 1 has the same numbers), so the report stays at
-two pages. About a dozen events with one-line descriptions fit; a longer list continues on a
-third page.
+a report with the detailed readings (the full report) they are also highlighted rows of that
+table, with the same numbers: an event with a time goes between the readings around it
+(before a reading at the same minute), one without a time before the first reading of its
+day, so the readings around a change are easy to see. Without the detailed readings, as in
+the brief version, they are listed under the trend chart instead. Events outside the period
+are left out, so one config can keep the whole history. A single-day report draws lines only
+for events with a time. In the brief version a long list of events makes the trend chart
+lower and, if needed, leaves out the category chart (page 1 has the same numbers), so the
+report stays at two pages. About a dozen events with one-line descriptions fit; a longer
+list continues on a third page.
+
+The `before_after` [module](#templates) (in the `internist` and `gp`
+[templates](#templates-for-physicians)) compares the means of the readings up to 7 days
+(`report.before_after_days`) before each event with those up to 7 days from it on. A window
+ends earlier at another event or at the edge of the report period, so each comparison shows
+one event; the dates and the number of readings are in the table.
+
+### Medicines
+
+```toml
+[[medication]]
+name = "Ramipril 5 mg"
+times = ["08:00"]
+blood_pressure = true
+
+[[medication]]
+name = "Metoprolol 50 mg"
+dose = "1/2"                # how much at a time when it is not one tablet, or a note
+times = ["08:00", "20:00"]
+blood_pressure = true
+
+[[medication]]
+name = "Atorvastatin 20 mg"
+times = ["20:00"]
+```
+
+The patient card on page 1 lists the medicines by the time they are taken, in one
+paragraph: "**08:00** Ramipril 5 mg, Metoprolol 50 mg (1/2) · **20:00** Metoprolol
+50 mg (1/2), Atorvastatin 20 mg"; medicines without `times` come last. Page 1 gets
+tighter spacing if it needs it to hold them. They are the current medicines; enter the
+changes as [events](#events). `blood_pressure = true` marks a blood pressure medicine:
+only those count for the time after the medicine in `low_pressure`.
+
+The `low_pressure` module (in the `internist` template) is for a treatment that lowers the
+pressure too much, for example a low diastolic pressure in the hours after the medicine. It
+groups the readings by the time after the blood pressure medicines (their `times`): up to
+3 hours before a dose, and 0–2, 2–4, 4–8 and 8 or more hours after it, each period between
+two events on its own. For each group it gives the mean (min–max) and
+how many readings are low, below `low_systolic` or `low_diastolic` in `[thresholds]`, and
+then lists the low readings with the time after the medicine (−0:38 is 38 minutes before a
+dose). With several doses a day, for example at 09:00, 15:00 and 18:00, a reading belongs
+to the dose before it, or to the next one when that is up to 3 hours away (less when the
+doses are closer together); the rows then name the dose, as in "0–2 h after the 15:00
+dose", and the list gives "15:00 +0:26". Without blood pressure medicines with times the
+module groups the readings by the time-of-day periods.
+
+### Templates
+
+A template lists the modules of a report in order. `new_page` starts a new page; the
+modules up to the next `new_page` follow each other, and what does not fit continues on the
+next page. Page 1 always starts with the title and the period.
+
+| Module | Contents |
+|---|---|
+| `patient` | patient details and the tiles with the main numbers |
+| `statistics` | mean, SD, min and max of the pressures, the pulse, pulse pressure and MAP |
+| `variability` | how much the pressure varies: SD and coefficient of variation, SD of the daily means (from 3 days), morning and evening means and their difference, pulse pressure and the readings with 60 mmHg or more |
+| `classification` | the categories of the scheme with their limits and the number of readings |
+| `notes` | what the categories, the home threshold, the target and the bold values mean, and the disclaimer |
+| `trend` | the trend chart; the events are listed under it when the template has no `details` |
+| `categories` | the chart of readings per category |
+| `before_after` | for each event, the means of the readings before and after it and their change (left out without events) |
+| `low_pressure` | the readings by the time after the medicine (or by time of day) between the events: mean (min–max) and how many are low, and a list of the low readings |
+| `time_of_day` | mean (min–max) by time of day |
+| `day_charts` | charts by time of day and by day of the week, side by side |
+| `weekdays` | mean (min–max) by day of the week |
+| `daily` | daily averages with their category |
+| `pulse` | readings by pulse (below the usual range, up to 80/min, above 80/min, above the range): how many, on how many days and their mean pressure, and a list of the readings outside the range (left out when the monitor gave no pulse) |
+| `arrhythmia` | readings with a possible AFib or an irregular heartbeat: how many, on how many days, their mean pressure and pulse, and a list of them |
+| `details` | every reading, with the events as highlighted rows |
+
+```toml
+[template.doctor]
+subtitle = { en = "For the physician", sk = "Pre lekára" }
+modules = [
+  "patient", "statistics", "notes", "new_page",
+  "trend", "time_of_day", "new_page",
+  "daily", "details",
+]
+```
+
+`omron-bp-report data -t doctor` then writes `bp_report_<from>_<to>_en_doctor.pdf`, and
+`template = "doctor"` in `[report]` makes it the default.
+
+- **`full` and `brief`** are built in; their modules are in
+  [`config.example.toml`](config.example.toml). A `[template.full]` or `[template.brief]`
+  table changes them, and the keys it leaves out keep their built-in values.
+- **`compact = true`** saves space, as in the brief version: the trend chart is lower, and
+  when a page does not fit, the category chart is left out (if the template has the
+  classification, which has the same numbers) and the trend chart may get lower still.
+- **`subtitle`** is shown after the period on page 1: a text, or
+  `{ en = "...", sk = "..." }`.
+- When the modules of a page run only a little over it, their charts (`trend`,
+  `day_charts`) get lower so that the page holds them all; without such charts, or when
+  that is not enough, the spacing gets tighter.
+- Time-of-day and weekday modules next to each other share one heading.
+- `notes` explains the bold values. On a page without it, the first module with bold values
+  has the explanation under its heading (a compact template gives it only once).
+- `[report.sections]` is an older way to switch parts of the full template off.
+
+#### Templates for physicians
+
+[`config.example.toml`](config.example.toml) has three templates for physicians. They are
+not built in: copy them into your `config.toml` and change or remove them as you like. Each
+starts with the summary page (`patient`, `statistics`, `classification`, `notes`) and has
+the physician as the subtitle after the period. The events are listed under the trend
+chart, as these templates have no detailed readings.
+
+| Template | For | Pages after the summary |
+|---|---|---|
+| `internist` | the treatment of high blood pressure and arrhythmia: did a change of medicine work, when in the day is the pressure high or too low, the pulse and the AFib detections | `trend`, `before_after` · `time_of_day`, `day_charts`, `daily` · `low_pressure` · `pulse`, `arrhythmia` |
+| `cardiologist` | the heart: how much the pressure varies (and the morning and evening means), the pulse pressure, the pulse and the rhythm | `trend`, `variability` · `pulse`, `arrhythmia` |
+| `gp` | the general practitioner, for example with the treatment of high cholesterol: an overview and how changes (another medicine, an illness) went with the blood pressure; two pages | `trend`, `before_after`, `time_of_day` |
+
+Enter the changes in treatment as [events](#events) so that `before_after` can compare the
+readings around them; without events it is left out.
+
+### Password
+
+```toml
+[report]
+encrypt = true
+password = "…"
+```
+
+With `encrypt = true` the PDF opens only with `report.password` (AES-256, which current
+PDF readers support). The patient's name and the other metadata are encrypted too;
+printing and copying are not limited. `encrypt = false` turns the protection off and keeps
+the password in the config.
+
+One password protects all reports, so the physician needs it: give it another way than
+the PDF, because a password in the same email protects nothing. A password the physician
+already knows, such as the patient's national ID number, keeps out someone who gets the
+report by mistake; but anyone who knows the number, or tries enough of them, can open it.
 
 ## Classification and targets
 
@@ -318,6 +470,7 @@ repository:
 |---|---|
 | [matplotlib](https://matplotlib.org/) | Matplotlib License (PSF-based, BSD-compatible) |
 | [fpdf2](https://github.com/py-pdf/fpdf2) | LGPL-3.0 |
+| [cryptography](https://cryptography.io/) (encrypts a report with a password) | Apache-2.0 or BSD-3-Clause |
 | numpy, pillow, fonttools and other matplotlib dependencies | BSD, MIT and similar permissive licenses |
 
 The generated PDFs embed a subset of the **DejaVu Sans** font that ships with matplotlib

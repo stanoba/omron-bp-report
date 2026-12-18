@@ -20,6 +20,7 @@ classifiers = [
 dependencies = [
     "matplotlib>=3.8",
     "fpdf2>=2.7.9",
+    "cryptography>=42",  # for fpdf2: a report with a password is encrypted with AES-256
 ]
 
 [project.optional-dependencies]

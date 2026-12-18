@@ -72,6 +72,17 @@ class Limits:
     pulse_max: int = 100
 
 
+@dataclass(frozen=True, slots=True)
+class Medication:
+    """A medicine the patient takes (``[[medication]]`` in the config)."""
+
+    name: str
+    dose: str | None = None  # free text, e.g. "1/2 tablet" or "1-0-1"
+    times: tuple[clock_time, ...] = ()
+    # A blood pressure medicine: the low_pressure module counts the time from it.
+    blood_pressure: bool = False
+
+
 @dataclass(slots=True)
 class Patient:
     """Patient details shown in the report header (from the config file)."""
@@ -79,6 +90,12 @@ class Patient:
     name: str | None = None
     birth_date: date | None = None
     sex: str | None = None  # "male" | "female" | "other"
+    medications: tuple[Medication, ...] = ()
+
+    @property
+    def medication_times(self) -> tuple[clock_time, ...]:
+        """When the blood pressure medicines are taken every day, in order."""
+        return tuple(sorted({t for m in self.medications if m.blood_pressure for t in m.times}))
 
     def age_on(self, day: date) -> int | None:
         """Age in completed years on ``day`` (None when the birth date is unknown)."""
